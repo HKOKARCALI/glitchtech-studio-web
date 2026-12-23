@@ -1,0 +1,13 @@
+{
+  "name": "glitchtech-studio-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Official GlitchTech Studio website, game landing pages, legal pages, and app-ads.txt",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

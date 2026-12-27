@@ -35,9 +35,11 @@ export const CARD_TEMPLATES = Object.freeze([
   { templateId: 'drv_mateo_silva', name: 'M. Silva', countryFlag: '🇧🇷', role: 'driver', rarity: 'gold', baseOvr: 84, trait: 'rain_master' },
   { templateId: 'drv_felix_richter', name: 'F. Richter', countryFlag: '🇩🇪', role: 'driver', rarity: 'gold', baseOvr: 85, trait: 'tyre_whisperer' },
   { templateId: 'drv_antoine_clair', name: 'A. Clair', countryFlag: '🇫🇷', role: 'driver', rarity: 'gold', baseOvr: 86, trait: 'quali_specialist' },
+  { templateId: 'drv_sofia_valenti', name: 'S. Valenti', countryFlag: '🇮🇹', role: 'driver', rarity: 'gold', baseOvr: 87, trait: 'quali_specialist' },
   { templateId: 'drv_oscar_vance', name: 'O. Vance', countryFlag: '🇦🇺', role: 'driver', rarity: 'gold', baseOvr: 88, trait: 'overtake_ace' },
 
   { templateId: 'drv_max_vermeer', name: 'M. Vermeer', countryFlag: '🇳🇱', role: 'driver', rarity: 'legend', baseOvr: 92, trait: 'rain_master' },
+  { templateId: 'drv_elena_delgado', name: 'E. Delgado', countryFlag: '🇪🇸', role: 'driver', rarity: 'legend', baseOvr: 93, trait: 'overtake_ace' },
   { templateId: 'drv_leo_norton', name: 'L. Norton', countryFlag: '🇬🇧', role: 'driver', rarity: 'legend', baseOvr: 94, trait: 'tyre_whisperer' },
 
   // ==================== TECHNICIANS (12 originals: engineer / pit_chief / strategist) ====================

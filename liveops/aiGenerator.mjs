@@ -443,14 +443,17 @@ export function pickSeeded(list, seedStr, count) {
 }
 
 export function getAiProviderStatus() {
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return {
+      provider: 'gemini',
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+    };
+  }
   if (process.env.OPENROUTER_API_KEY?.trim()) {
     return {
       provider: 'openrouter',
       model: process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash-lite',
     };
-  }
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    return { provider: 'gemini', model: 'gemini-2.5-flash' };
   }
   if (process.env.OPENAI_API_KEY?.trim()) {
     return { provider: 'openai', model: 'gpt-4o-mini' };
@@ -481,16 +484,57 @@ function parseJsonSafe(raw) {
 }
 
 async function callOptionalLlmJson(prompt) {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
   const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const openrouterModel = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash-lite';
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!openrouterKey && !geminiKey && !openaiKey) return null;
+  if (!geminiKey && !openrouterKey && !openaiKey) return null;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25_000);
-  try {
-    if (openrouterKey) {
+  const systemRule =
+    'Return strictly valid JSON only with no markdown fences. Never mention real trademarks, leagues, teams, or drivers (no F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton).';
+
+  // 1) Primary: Google Gemini API (AI Studio)
+  if (geminiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemRule }] },
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.75,
+            maxOutputTokens: 2048,
+          },
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(`[fgtm-liveops] Gemini HTTP ${res.status}:`, errBody.slice(0, 220));
+      } else {
+        const json = await res.json();
+        const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const parsed = parseJsonSafe(raw);
+        if (parsed) return parsed;
+      }
+    } catch (err) {
+      console.warn('[fgtm-liveops] Gemini call failed:', err?.message || err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 2) Fallback: OpenRouter
+  if (openrouterKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25_000);
+    try {
       const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -506,11 +550,7 @@ async function callOptionalLlmJson(prompt) {
           temperature: 0.75,
           max_tokens: 1600,
           messages: [
-            {
-              role: 'system',
-              content:
-                'Return strictly valid JSON only with no markdown fences. Never mention real trademarks, leagues, teams, or drivers (no F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton).',
-            },
+            { role: 'system', content: systemRule },
             { role: 'user', content: prompt },
           ],
         }),
@@ -518,57 +558,58 @@ async function callOptionalLlmJson(prompt) {
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
         console.warn(`[fgtm-liveops] OpenRouter HTTP ${res.status}:`, errBody.slice(0, 200));
-        return null;
+      } else {
+        const json = await res.json();
+        const raw = json?.choices?.[0]?.message?.content;
+        const parsed = parseJsonSafe(raw);
+        if (parsed) return parsed;
       }
-      const json = await res.json();
-      const raw = json?.choices?.[0]?.message?.content;
-      return parseJsonSafe(raw);
+    } catch (err) {
+      console.warn('[fgtm-liveops] OpenRouter call failed:', err?.message || err);
+    } finally {
+      clearTimeout(timer);
     }
+  }
 
-    if (geminiKey) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
-      const res = await fetch(url, {
+  // 3) Fallback: OpenAI
+  if (openaiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openaiKey}`,
+        },
         signal: controller.signal,
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
+          model: 'gpt-4o-mini',
+          response_format: { type: 'json_object' },
+          temperature: 0.7,
+          messages: [
+            { role: 'system', content: systemRule },
+            { role: 'user', content: prompt },
+          ],
         }),
       });
-      if (!res.ok) return null;
-      const json = await res.json();
-      const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      return parseJsonSafe(raw);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(`[fgtm-liveops] OpenAI HTTP ${res.status}:`, errBody.slice(0, 200));
+      } else {
+        const json = await res.json();
+        const raw = json?.choices?.[0]?.message?.content;
+        const parsed = parseJsonSafe(raw);
+        if (parsed) return parsed;
+      }
+    } catch (err) {
+      console.warn('[fgtm-liveops] OpenAI call failed:', err?.message || err);
+    } finally {
+      clearTimeout(timer);
     }
-
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${openaiKey}`,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        response_format: { type: 'json_object' },
-        temperature: 0.7,
-        messages: [
-          { role: 'system', content: 'Return strictly valid JSON only. Never mention real trademarks or drivers.' },
-          { role: 'user', content: prompt },
-        ],
-      }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const raw = json?.choices?.[0]?.message?.content;
-    return parseJsonSafe(raw);
-  } catch (err) {
-    console.warn('[fgtm-liveops] LLM call failed:', err?.message || err);
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+
+  return null;
 }
 
 export async function generateWeeklyCrisis(weekKey) {

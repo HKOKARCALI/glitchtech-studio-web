@@ -790,10 +790,67 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      if (req.method === 'POST' && pathname === '/api/fgtm/support/tickets') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '') || 'anonymous';
+        if (!checkRateLimit(`support:${deviceToken}`, 5, 30 * 60 * 1000)) {
+          sendJson(res, 429, { ok: false, error: 'Too many support messages. Please try again later.' });
+          return true;
+        }
+        const allowedCats = ['bug', 'billing', 'feedback', 'account', 'other'];
+        const category = allowedCats.includes(body?.category) ? body.category : 'other';
+        const message = sanitizeText(body?.message || '', 1000);
+        if (message.length < 6) {
+          sendJson(res, 400, { ok: false, error: 'Message must be at least 6 characters.' });
+          return true;
+        }
+        const email = sanitizeText(body?.email || '', 120) || null;
+        const teamName = sanitizeText(body?.teamName || '', 40) || null;
+        const appVersion = sanitizeText(body?.appVersion || '', 24) || null;
+        const platform = sanitizeText(body?.platform || '', 24) || null;
+        const lang = body?.lang === 'tr' ? 'tr' : 'en';
+        const ticket = await db.createSupportTicket({
+          deviceToken,
+          teamName,
+          category,
+          email,
+          message,
+          appVersion,
+          platform,
+          lang,
+        });
+        sendJson(res, 200, { ok: true, ticket });
+        return true;
+      }
+
       // Admin endpoints
       if (pathname.startsWith('/api/fgtm/admin/')) {
         if (!verifyAdminKey(req)) {
           sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+          return true;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/fgtm/admin/support/tickets') {
+          const tickets = await db.listSupportTickets(60);
+          sendJson(res, 200, { ok: true, tickets });
+          return true;
+        }
+
+        const supStatusMatch = pathname.match(/^\/api\/fgtm\/admin\/support\/tickets\/([A-Za-z0-9_-]+)\/status$/);
+        if (req.method === 'POST' && supStatusMatch) {
+          const ticketId = supStatusMatch[1];
+          const body = await readJsonBody(req);
+          const status = body?.status === 'resolved' ? 'resolved' : body?.status === 'open' ? 'open' : null;
+          if (!status) {
+            sendJson(res, 400, { ok: false, error: 'Invalid status' });
+            return true;
+          }
+          const updated = await db.updateSupportTicketStatus(ticketId, status);
+          if (!updated) {
+            sendJson(res, 404, { ok: false, error: 'Ticket not found' });
+            return true;
+          }
+          sendJson(res, 200, { ok: true, ticket: updated });
           return true;
         }
 

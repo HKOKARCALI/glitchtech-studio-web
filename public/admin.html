@@ -112,6 +112,11 @@
           </div>
         </div>
       </div>
+
+      <div class="panel" style="grid-column: 1 / -1;">
+        <h2><span>🎫 Player Support Inbox</span><span id="supportCount" class="pill-stat">0 open</span></h2>
+        <div id="supportBox"><small style="color:#94a3b8;">Enter FGTM_ADMIN_KEY and click REFRESH to load player support tickets.</small></div>
+      </div>
     </div>
   </div>
 
@@ -238,6 +243,43 @@
           } else {
             document.getElementById('proposalsBox').innerHTML = '<small style="color:#fca5a5;">Invalid FGTM_ADMIN_KEY (401).</small>';
           }
+
+          const sRes = await fetch('/api/fgtm/admin/support/tickets', { headers: { 'x-admin-key': key } });
+          if (sRes.ok) {
+            const sJson = await sRes.json();
+            const tickets = sJson.tickets || [];
+            const openCount = tickets.filter((t) => t.status === 'open').length;
+            const supCountEl = document.getElementById('supportCount');
+            if (supCountEl) supCountEl.textContent = `${openCount} open / ${tickets.length} total`;
+            const supBox = document.getElementById('supportBox');
+            if (supBox) {
+              supBox.innerHTML = tickets.length
+                ? tickets.map((t) => {
+                  const isOpen = t.status === 'open';
+                  const nextStatus = isOpen ? 'resolved' : 'open';
+                  return `
+                    <div class="card-item">
+                      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                          <strong style="font-size:12px;color:#fde047;">${esc(t.ticketId)}</strong>
+                          <span class="src-tag ${isOpen ? 'src-ai' : 'src-seed'}">${esc(t.status)}</span>
+                          <span class="pill-stat" style="font-size:10px;padding:2px 7px;">${esc(t.category)}</span>
+                          <span style="font-size:11px;color:#cbd5e1;">${esc(t.teamName || '-')} (${esc(t.deviceToken)})</span>
+                        </div>
+                        <button class="btn-adm ${isOpen ? 'btn-green' : 'btn-slate'}" style="padding:4px 9px;font-size:10px;" onclick="toggleTicketStatus('${esc(t.ticketId)}','${nextStatus}')">${isOpen ? 'RESOLVE' : 'REOPEN'}</button>
+                      </div>
+                      <p style="font-size:12px;color:#f8fafc;margin:7px 0;white-space:pre-wrap;">${esc(t.message)}</p>
+                      <div style="font-size:10px;color:#94a3b8;display:flex;flex-wrap:wrap;gap:10px;">
+                        <span>${t.email ? `Reply: <a href="mailto:${esc(t.email)}" style="color:#38bdf8;">${esc(t.email)}</a>` : 'No reply email'}</span>
+                        <span>${esc(t.platform || '-')} • v${esc(t.appVersion || '-')} • ${esc(t.lang || '-')}</span>
+                        <span>${esc(new Date(t.createdAtIso).toLocaleString())}</span>
+                      </div>
+                    </div>
+                  `;
+                }).join('')
+                : '<small style="color:#94a3b8;">No support tickets yet.</small>';
+            }
+          }
         }
       } catch (e) {
         setToast('Failed to load LiveOps data: ' + e.message, true);
@@ -327,6 +369,20 @@
       const json = await res.json();
       if (!res.ok) { setToast(json.error || 'Broadcast failed', true); return; }
       setToast(json.note ? `${json.note} (${json.registeredDevices} registered)` : `Sent to ${json.sent}/${json.registeredDevices} devices!`);
+    }
+
+    async function toggleTicketStatus(ticketId, status) {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const res = await fetch(`/api/fgtm/admin/support/tickets/${encodeURIComponent(ticketId)}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Update failed', true); return; }
+      setToast(`Ticket ${ticketId} marked ${status}!`);
+      await refreshAll();
     }
 
     refreshAll();

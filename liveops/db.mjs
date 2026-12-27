@@ -362,6 +362,22 @@ CREATE TABLE IF NOT EXISTS fgtm_push_tokens (
   locale TEXT NOT NULL DEFAULT 'en',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS fgtm_support_tickets (
+  ticket_id TEXT PRIMARY KEY,
+  device_token TEXT NOT NULL,
+  team_name TEXT,
+  category TEXT NOT NULL,
+  email TEXT,
+  message TEXT NOT NULL,
+  app_version TEXT,
+  platform TEXT,
+  lang TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fgtm_support_created
+  ON fgtm_support_tickets (created_at DESC);
 `;
 
 export function createMemoryDb() {
@@ -380,6 +396,7 @@ export function createMemoryDb() {
   const listings = new Map(); // listingId -> row
   const bids = [];
   const pushTokens = new Map(); // deviceToken -> row
+  const supportTickets = [];
   const careerMints = new Map(); // `${deviceToken}::${seasonKey}` -> { cardId, createdAtMs }
   let aiScoutSeq = 0;
 
@@ -1429,6 +1446,33 @@ export function createMemoryDb() {
       cards.set(row.card_id, row);
       careerMints.set(mk, { cardId: row.card_id, createdAtMs: nowMs });
       return { ok: true, card: serializeCardRow(row), cards: memOwnerCards(deviceToken) };
+    },
+    async createSupportTicket({ deviceToken, teamName, category, email, message, appVersion, platform, lang }) {
+      const ticket = {
+        ticketId: `SUP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        deviceToken: deviceToken || 'anonymous',
+        teamName: teamName || null,
+        category: category || 'other',
+        email: email || null,
+        message,
+        appVersion: appVersion || null,
+        platform: platform || null,
+        lang: lang || 'en',
+        status: 'open',
+        createdAtIso: new Date().toISOString(),
+      };
+      supportTickets.unshift(ticket);
+      if (supportTickets.length > 500) supportTickets.length = 500;
+      return ticket;
+    },
+    async listSupportTickets(limit = 50) {
+      return supportTickets.slice(0, limit);
+    },
+    async updateSupportTicketStatus(ticketId, status) {
+      const found = supportTickets.find((t) => t.ticketId === ticketId);
+      if (!found) return null;
+      found.status = status;
+      return found;
     },
   };
 }
@@ -2662,6 +2706,86 @@ export function createPostgresDb(connectionString) {
       } finally {
         client.release();
       }
+    },
+    async createSupportTicket({ deviceToken, teamName, category, email, message, appVersion, platform, lang }) {
+      const ticketId = `SUP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const res = await pool.query(
+        `INSERT INTO fgtm_support_tickets
+           (ticket_id, device_token, team_name, category, email, message, app_version, platform, lang, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'open')
+         RETURNING ticket_id, device_token, team_name, category, email, message, app_version, platform, lang, status, created_at`,
+        [
+          ticketId,
+          deviceToken || 'anonymous',
+          teamName || null,
+          category || 'other',
+          email || null,
+          message,
+          appVersion || null,
+          platform || null,
+          lang || 'en',
+        ]
+      );
+      const r = res.rows[0];
+      return {
+        ticketId: r.ticket_id,
+        deviceToken: r.device_token,
+        teamName: r.team_name,
+        category: r.category,
+        email: r.email,
+        message: r.message,
+        appVersion: r.app_version,
+        platform: r.platform,
+        lang: r.lang,
+        status: r.status,
+        createdAtIso: new Date(r.created_at).toISOString(),
+      };
+    },
+    async listSupportTickets(limit = 50) {
+      const res = await pool.query(
+        `SELECT ticket_id, device_token, team_name, category, email, message, app_version, platform, lang, status, created_at
+         FROM fgtm_support_tickets
+         ORDER BY created_at DESC
+         LIMIT $1`,
+        [Math.max(1, Math.min(200, Number(limit) || 50))]
+      );
+      return res.rows.map((r) => ({
+        ticketId: r.ticket_id,
+        deviceToken: r.device_token,
+        teamName: r.team_name,
+        category: r.category,
+        email: r.email,
+        message: r.message,
+        appVersion: r.app_version,
+        platform: r.platform,
+        lang: r.lang,
+        status: r.status,
+        createdAtIso: new Date(r.created_at).toISOString(),
+      }));
+    },
+    async updateSupportTicketStatus(ticketId, status) {
+      const res = await pool.query(
+        `UPDATE fgtm_support_tickets
+         SET status = $2
+         WHERE ticket_id = $1
+         RETURNING ticket_id, device_token, team_name, category, email, message, app_version, platform, lang, status, created_at`,
+        [ticketId, status]
+      );
+      if (res.rows.length === 0) return null;
+      const r = res.rows[0];
+      return {
+        ticketId: r.ticket_id,
+        deviceToken: r.device_token,
+        teamName: r.team_name,
+        category: r.category,
+        email: r.email,
+        message: r.message,
+        appVersion: r.app_version,
+        platform: r.platform,
+        lang: r.lang,
+        status: r.status,
+        createdAtIso: new Date(r.created_at).toISOString(),
+      };
     },
   };
 }

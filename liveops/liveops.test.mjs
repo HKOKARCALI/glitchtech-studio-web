@@ -483,6 +483,39 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(annCreate.ok, true);
     const cfgAfterAnn = await fetch(`${baseUrl}/api/fgtm/config`).then((r) => r.json());
     assert.ok(cfgAfterAnn.announcements.some((a) => a.titleEn === 'Flash Gold Event'));
+
+    // Player Support Ticket inbox
+    const supCreate = await fetch(`${baseUrl}/api/fgtm/support/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'card_seller_001',
+        teamName: 'Seller GT',
+        category: 'bug',
+        email: 'player@example.com',
+        message: 'Pit button took a moment during rain crossover.',
+        appVersion: '1.2.0',
+        platform: 'ios',
+        lang: 'en',
+      }),
+    }).then((r) => r.json());
+    assert.equal(supCreate.ok, true);
+    assert.match(supCreate.ticket.ticketId, /^SUP-[0-9A-F]{6}$/);
+    assert.equal(supCreate.ticket.status, 'open');
+
+    const supList = await fetch(`${baseUrl}/api/fgtm/admin/support/tickets`, {
+      headers: { 'x-admin-key': 'test-secret-admin-key' },
+    }).then((r) => r.json());
+    assert.equal(supList.ok, true);
+    assert.equal(supList.tickets.length, 1);
+
+    const supResolve = await fetch(`${baseUrl}/api/fgtm/admin/support/tickets/${supCreate.ticket.ticketId}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': 'test-secret-admin-key' },
+      body: JSON.stringify({ status: 'resolved' }),
+    }).then((r) => r.json());
+    assert.equal(supResolve.ok, true);
+    assert.equal(supResolve.ticket.status, 'resolved');
   } finally {
     server.close();
   }

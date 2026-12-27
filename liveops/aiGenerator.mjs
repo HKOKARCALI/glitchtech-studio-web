@@ -504,6 +504,7 @@ async function callOptionalLlmJson(prompt) {
           model: openrouterModel,
           response_format: { type: 'json_object' },
           temperature: 0.75,
+          max_tokens: 1400,
           messages: [
             {
               role: 'system',

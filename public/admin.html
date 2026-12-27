@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>FGTM LiveOps Admin — GlitchTech Studio</title>
+  <link rel="icon" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { background: #070b14; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; }
+    .admin-wrap { max-width: 1180px; margin: 0 auto; padding: 24px 18px 60px; }
+    .admin-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid rgba(148,163,184,0.2); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .pill-stat { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(15,23,42,0.9); border: 1px solid rgba(148,163,184,0.28); color: #cbd5e1; }
+    .pill-ok { border-color: rgba(74,222,128,0.6); color: #86efac; }
+    .pill-ai { border-color: rgba(245,158,11,0.7); color: #fde047; background: rgba(245,158,11,0.12); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .key-input { background: #0f172a; border: 1px solid rgba(148,163,184,0.35); color: #f8fafc; padding: 9px 12px; border-radius: 8px; font-size: 13px; width: 220px; }
+    .btn-adm { padding: 9px 14px; border-radius: 8px; border: none; font-weight: 900; font-size: 12px; cursor: pointer; letter-spacing: 0.03em; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #eab308); color: #0f172a; }
+    .btn-slate { background: #1e293b; color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); }
+    .btn-green { background: #22c55e; color: #052e16; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-top: 18px; }
+    .panel { background: rgba(15,23,42,0.88); border: 1px solid rgba(148,163,184,0.2); border-radius: 14px; padding: 16px; }
+    .panel h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #f59e0b; display: flex; justify-content: space-between; align-items: center; }
+    .card-item { background: rgba(2,6,23,0.6); border: 1px solid rgba(148,163,184,0.16); border-radius: 10px; padding: 11px 12px; margin-bottom: 10px; }
+    .src-tag { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 900; text-transform: uppercase; }
+    .src-ai { background: rgba(245,158,11,0.22); color: #fde047; border: 1px solid #f59e0b; }
+    .src-seed { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid #38bdf8; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid rgba(148,163,184,0.12); }
+    th { color: #94a3b8; font-weight: 800; }
+    .tuning-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+    .tuning-box { background: rgba(2,6,23,0.7); border-radius: 8px; padding: 9px 10px; border: 1px solid rgba(56,189,248,0.25); }
+    .tuning-box small { display: block; color: #94a3b8; font-size: 10px; text-transform: uppercase; }
+    .tuning-box strong { font-size: 18px; color: #38bdf8; }
+    #toast { margin-top: 12px; font-size: 13px; font-weight: 700; color: #86efac; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="admin-wrap">
+    <div class="admin-top">
+      <div>
+        <div style="font-size:11px;font-weight:900;letter-spacing:0.12em;color:#38bdf8;">GLITCHTECH STUDIO • LIVEOPS COMMAND</div>
+        <h1 style="margin:2px 0 0;font-size:24px;font-style:italic;">Formula GT Manager — AI LiveOps Panel</h1>
+        <div class="badge-row" id="badges"></div>
+      </div>
+      <div class="controls">
+        <input id="adminKey" class="key-input" type="password" placeholder="FGTM_ADMIN_KEY" />
+        <button class="btn-adm btn-slate" onclick="refreshAll()">REFRESH</button>
+        <button class="btn-adm btn-gold" id="runBtn" onclick="runLiveOps()">RUN AI LIVEOPS NOW</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+
+    <div class="grid">
+      <div class="panel">
+        <h2><span>Weekly Pit-Wall Crisis</span><span id="weeklySrc" class="src-tag src-seed">SEED</span></h2>
+        <div id="weeklyBox">Loading...</div>
+      </div>
+
+      <div class="panel">
+        <h2><span>Live Balance Tuning &amp; AI Proposals</span><span id="tuningSrc" class="src-tag src-seed">SEED</span></h2>
+        <div class="tuning-grid" id="tuningGrid"></div>
+        <div id="proposalsBox"><small style="color:#94a3b8;">Enter FGTM_ADMIN_KEY and click REFRESH to load AI proposals.</small></div>
+      </div>
+
+      <div class="panel">
+        <h2><span>Daily Paddock News &amp; Dilemmas</span><span id="dailySrc" class="src-tag src-seed">SEED</span></h2>
+        <div id="dailyBox">Loading...</div>
+      </div>
+
+      <div class="panel">
+        <h2><span>Global Weekly Leaderboard</span><span id="lbCount" class="pill-stat">0 players</span></h2>
+        <div id="lbBox">Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const keyInput = document.getElementById('adminKey');
+    keyInput.value = sessionStorage.getItem('fgtm_admin_key') || '';
+    keyInput.addEventListener('input', () => sessionStorage.setItem('fgtm_admin_key', keyInput.value.trim()));
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const setToast = (msg, isErr = false) => {
+      const el = document.getElementById('toast');
+      el.style.color = isErr ? '#fca5a5' : '#86efac';
+      el.textContent = msg;
+    };
+    const srcPill = (el, src) => {
+      el.textContent = src || 'seed';
+      el.className = 'src-tag ' + (String(src).includes('ai') ? 'src-ai' : 'src-seed');
+    };
+
+    async function refreshAll() {
+      try {
+        const [health, cfg, lb] = await Promise.all([
+          fetch('/api/fgtm/health').then((r) => r.json()),
+          fetch('/api/fgtm/config').then((r) => r.json()),
+          fetch('/api/fgtm/weekly/leaderboard').then((r) => r.json()),
+        ]);
+
+        document.getElementById('badges').innerHTML = `
+          <span class="pill-stat pill-ok">DB: ${esc(health.db)}</span>
+          <span class="pill-stat pill-ai">AI: ${esc(health.ai?.provider || 'deterministic')} (${esc(health.ai?.model || '-')})</span>
+          <span class="pill-stat">WEEK: ${esc(cfg.weekKey)}</span>
+          <span class="pill-stat">DAY: ${esc(cfg.dayKey)}</span>
+        `;
+
+        srcPill(document.getElementById('weeklySrc'), cfg.source?.weekly);
+        srcPill(document.getElementById('dailySrc'), cfg.source?.daily);
+        srcPill(document.getElementById('tuningSrc'), cfg.source?.tuning);
+
+        const w = cfg.weeklyCrisis;
+        document.getElementById('weeklyBox').innerHTML = w ? `
+          <div class="card-item">
+            <div style="font-size:16px;font-weight:900;color:#fff;">${esc(w.titleEn)}</div>
+            <div style="font-size:13px;color:#fde047;margin-top:2px;">TR: ${esc(w.titleTr)}</div>
+            <p style="font-size:12px;color:#cbd5e1;margin:8px 0;">${esc(w.taglineEn)}<br><em style="color:#94a3b8;">${esc(w.taglineTr)}</em></p>
+            <div class="badge-row">
+              <span class="pill-stat">${esc(w.trackId)}</span>
+              <span class="pill-stat">${esc(w.laps)} Laps</span>
+              <span class="pill-stat">Grid P${esc(w.p1Grid)}/P${esc(w.p2Grid)}</span>
+              <span class="pill-stat">Rain ${Math.round((w.rainProbability || 0)*100)}%</span>
+              <span class="pill-stat">${esc(w.modifierEn)}</span>
+            </div>
+          </div>
+        ` : 'No scenario';
+
+        const t = cfg.balanceTuning || {};
+        document.getElementById('tuningGrid').innerHTML = `
+          <div class="tuning-box"><small>tireWearScale</small><strong>${esc(t.tireWearScale)}</strong></div>
+          <div class="tuning-box"><small>aiPaceScale</small><strong>${esc(t.aiPaceScale)}</strong></div>
+          <div class="tuning-box"><small>fuelBurnScale</small><strong>${esc(t.fuelBurnScale)}</strong></div>
+          <div class="tuning-box"><small>pitLossOffsetSec</small><strong>${esc(t.pitLossOffsetSec)}s</strong></div>
+        `;
+
+        const newsHtml = (cfg.dailyNews || []).map((n) => `
+          <div class="card-item">
+            <div style="font-size:10px;color:#38bdf8;font-weight:900;">${esc(n.sender)}</div>
+            <div style="font-size:13px;font-weight:900;">${esc(n.subjectEn)}</div>
+            <div style="font-size:11px;color:#fde047;">${esc(n.subjectTr)}</div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${esc(n.bodyEn)}</div>
+          </div>
+        `).join('');
+        const dilHtml = (cfg.dailyDilemmas || []).map((d) => `
+          <div class="card-item">
+            <div style="font-size:10px;color:#f59e0b;font-weight:900;">DILEMMA • ${esc(d.outlet)}</div>
+            <div style="font-size:12px;font-weight:800;">${esc(d.promptEn)}</div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">TR: ${esc(d.promptTr)}</div>
+          </div>
+        `).join('');
+        document.getElementById('dailyBox').innerHTML = newsHtml + dilHtml;
+
+        document.getElementById('lbCount').textContent = `${lb.totalPlayers || 0} players`;
+        document.getElementById('lbBox').innerHTML = (lb.top50 || []).length ? `
+          <table><thead><tr><th>#</th><th>Team</th><th>Pos</th><th>Time</th><th>Pit</th></tr></thead><tbody>
+          ${lb.top50.slice(0, 20).map((r) => `
+            <tr><td>${esc(r.rank)}</td><td>${esc(r.countryFlag)} ${esc(r.teamName)}</td><td>P${esc(r.bestPos)}</td><td>${Math.floor(r.totalTimeMs/60000)}:${String(Math.floor((r.totalTimeMs%60000)/1000)).padStart(2,'0')}</td><td>${r.bestPitMs ? (r.bestPitMs/1000).toFixed(2)+'s' : '-'}</td></tr>
+          `).join('')}
+          </tbody></table>
+        ` : '<div style="font-size:12px;color:#94a3b8;">No submissions yet this week.</div>';
+
+        const key = keyInput.value.trim();
+        if (key) {
+          const pRes = await fetch('/api/fgtm/admin/proposals', { headers: { 'x-admin-key': key } });
+          if (pRes.ok) {
+            const pJson = await pRes.json();
+            document.getElementById('proposalsBox').innerHTML = (pJson.proposals || []).length
+              ? pJson.proposals.map((p) => `
+                <div class="card-item">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong style="font-size:12px;">Proposal #${esc(p.id)} • ${esc(p.status.toUpperCase())}</strong>
+                    ${p.status === 'pending' ? `<button class="btn-adm btn-green" onclick="approveProposal(${p.id})">APPROVE</button>` : ''}
+                  </div>
+                  <p style="font-size:11px;color:#cbd5e1;margin:6px 0;">${esc(p.summary)}</p>
+                  <code style="font-size:10px;color:#7dd3fc;">${esc(JSON.stringify(p.proposed_tuning))}</code>
+                </div>
+              `).join('')
+              : '<small style="color:#94a3b8;">No proposals yet. Click RUN AI LIVEOPS NOW.</small>';
+          } else {
+            document.getElementById('proposalsBox').innerHTML = '<small style="color:#fca5a5;">Invalid FGTM_ADMIN_KEY (401).</small>';
+          }
+        }
+      } catch (e) {
+        setToast('Failed to load LiveOps data: ' + e.message, true);
+      }
+    }
+
+    async function runLiveOps() {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const btn = document.getElementById('runBtn');
+      btn.disabled = true; btn.textContent = 'GENERATING WITH AI...';
+      setToast('Calling AI generator & telemetry analyst...');
+      try {
+        const res = await fetch('/api/fgtm/admin/run-liveops', {
+          method: 'POST',
+          headers: { 'x-admin-key': key },
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+        setToast(`Done! Sources → weekly: ${json.sources?.weekly}, daily: ${json.sources?.daily}`);
+        await refreshAll();
+      } catch (e) {
+        setToast('Run failed: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'RUN AI LIVEOPS NOW';
+      }
+    }
+
+    async function approveProposal(id) {
+      const key = keyInput.value.trim();
+      const res = await fetch(`/api/fgtm/admin/proposals/${id}/approve`, {
+        method: 'POST',
+        headers: { 'x-admin-key': key },
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Approve failed', true); return; }
+      setToast(`Proposal #${id} approved and live!`);
+      await refreshAll();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

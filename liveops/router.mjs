@@ -10,6 +10,7 @@ import {
 } from './guardrails.mjs';
 import {
   ensureDailyAndWeeklyContent,
+  getAiProviderStatus,
   getIsoWeekKey,
   getUtcDayKey,
   runTelemetryAnalyst,
@@ -125,6 +126,7 @@ export function createLiveOpsRouter(db) {
           ok: true,
           service: 'fgtm-liveops',
           db: dbStatus,
+          ai: getAiProviderStatus(),
           weekKey: getIsoWeekKey(),
           dayKey: getUtcDayKey(),
         });
@@ -158,6 +160,7 @@ export function createLiveOpsRouter(db) {
             titleTr: 'APEX DÜNYA TURU',
             maxTier: 30,
           },
+          ai: getAiProviderStatus(),
           source: {
             weekly: weeklyRow?.source ?? 'seed',
             daily: dailyRow?.source ?? 'seed',

@@ -442,14 +442,88 @@ export function pickSeeded(list, seedStr, count) {
   return result;
 }
 
+export function getAiProviderStatus() {
+  if (process.env.OPENROUTER_API_KEY?.trim()) {
+    return {
+      provider: 'openrouter',
+      model: process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-2.5-flash',
+    };
+  }
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return { provider: 'gemini', model: 'gemini-2.5-flash' };
+  }
+  if (process.env.OPENAI_API_KEY?.trim()) {
+    return { provider: 'openai', model: 'gpt-4o-mini' };
+  }
+  return { provider: 'deterministic', model: 'local-seed-pool' };
+}
+
+function parseJsonSafe(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  let cleaned = raw.trim();
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 async function callOptionalLlmJson(prompt) {
+  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  const openrouterModel = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-2.5-flash';
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!geminiKey && !openaiKey) return null;
+  if (!openrouterKey && !geminiKey && !openaiKey) return null;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
+  const timer = setTimeout(() => controller.abort(), 25_000);
   try {
+    if (openrouterKey) {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openrouterKey}`,
+          'HTTP-Referer': 'https://glitchtech.studio',
+          'X-Title': 'Formula GT Manager LiveOps',
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: openrouterModel,
+          response_format: { type: 'json_object' },
+          temperature: 0.75,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Return strictly valid JSON only with no markdown fences. Never mention real trademarks, leagues, teams, or drivers (no F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton).',
+            },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(`[fgtm-liveops] OpenRouter HTTP ${res.status}:`, errBody.slice(0, 200));
+        return null;
+      }
+      const json = await res.json();
+      const raw = json?.choices?.[0]?.message?.content;
+      return parseJsonSafe(raw);
+    }
+
     if (geminiKey) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
       const res = await fetch(url, {
@@ -464,7 +538,7 @@ async function callOptionalLlmJson(prompt) {
       if (!res.ok) return null;
       const json = await res.json();
       const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      return raw ? JSON.parse(raw) : null;
+      return parseJsonSafe(raw);
     }
 
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -487,8 +561,9 @@ async function callOptionalLlmJson(prompt) {
     if (!res.ok) return null;
     const json = await res.json();
     const raw = json?.choices?.[0]?.message?.content;
-    return raw ? JSON.parse(raw) : null;
-  } catch {
+    return parseJsonSafe(raw);
+  } catch (err) {
+    console.warn('[fgtm-liveops] LLM call failed:', err?.message || err);
     return null;
   } finally {
     clearTimeout(timer);
@@ -586,11 +661,23 @@ export async function runTelemetryAnalyst(db, { days = 7 } = {}) {
     }
   }
 
-  const clampedProposed = clampBalanceTuning(proposed);
-  const summary =
+  let clampedProposed = clampBalanceTuning(proposed);
+  let summary =
     notes.length > 0
       ? notes.join(' ')
       : `Analyzed ${metrics.totalEvents} telemetry events over ${days}d. Balance metrics look healthy; no aggressive shift needed.`;
+
+  const llmAnalysis = await callOptionalLlmJson(
+    `You are a LiveOps game balance analyst for a fictional mobile open-wheel racing manager. ` +
+      `Current tuning: ${JSON.stringify(current)}. Last ${days}d telemetry: ${JSON.stringify(metrics)}. ` +
+      `Return JSON {"summary":"1-2 concise sentences","proposedTuning":{"tireWearScale":number(0.85..1.2),"aiPaceScale":number(0.92..1.08),"fuelBurnScale":number(0.85..1.15),"pitLossOffsetSec":number(-1.5..1.5)}}.`
+  );
+  if (llmAnalysis?.summary && typeof llmAnalysis.summary === 'string') {
+    summary = llmAnalysis.summary.slice(0, 320);
+  }
+  if (llmAnalysis?.proposedTuning && typeof llmAnalysis.proposedTuning === 'object') {
+    clampedProposed = clampBalanceTuning(llmAnalysis.proposedTuning);
+  }
 
   return db.createProposal({
     summary,

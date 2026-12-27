@@ -58,6 +58,8 @@ const ROUTE_FILES = {
   '/index.html': 'index.html',
   '/formula-gt-manager': 'formula-gt-manager.html',
   '/formula-gt-manager.html': 'formula-gt-manager.html',
+  '/admin': 'admin.html',
+  '/admin.html': 'admin.html',
   '/privacy': 'privacy.html',
   '/privacy.html': 'privacy.html',
   '/terms': 'terms.html',
@@ -149,6 +151,9 @@ const server = http.createServer((req, res) => {
   if (ROUTE_FILES[pathname]) {
     const rel = ROUTE_FILES[pathname];
     const target = path.resolve(PUBLIC_DIR, rel);
+    if (rel === 'admin.html') {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
     const cache = rel === 'app-ads.txt' ? 'public, max-age=3600' : rel.endsWith('.html') ? 'no-cache' : 'public, max-age=3600';
     sendFile(res, target, cache);
     return;

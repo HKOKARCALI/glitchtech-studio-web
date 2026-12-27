@@ -19,7 +19,7 @@ import {
   getUtcDayKey,
   runTelemetryAnalyst,
 } from './aiGenerator.mjs';
-import { DEFAULT_ANNOUNCEMENTS, MARKET_TAX_PCT, PACK_DEFS, PITY_THRESHOLD } from './cardCatalog.mjs';
+import { DEFAULT_ANNOUNCEMENTS, MARKET_TAX_PCT, PACK_DEFS, PITY_THRESHOLD, buildCareerMintedCard } from './cardCatalog.mjs';
 
 const MAX_BODY_BYTES = 128 * 1024;
 
@@ -644,6 +644,48 @@ export function createLiveOpsRouter(db) {
           raceCoinsDelta: body?.raceCoinsDelta ?? 0,
         });
         sendJson(res, 200, resXp);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/cards/mint-career-driver') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`cmint:${deviceToken}`, 10)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const seasonKey = String(body?.seasonKey || '').trim();
+        if (!/^[A-Za-z0-9_-]{2,40}$/.test(seasonKey)) {
+          sendJson(res, 400, { ok: false, error: 'Invalid seasonKey' });
+          return true;
+        }
+        const races = Math.floor(Number(body?.races || 0));
+        if (!Number.isFinite(races) || races < 1) {
+          sendJson(res, 400, { ok: false, error: 'Driver must complete at least 1 race in Career first' });
+          return true;
+        }
+        const driverName = sanitizeText(body?.driverName || '', 28);
+        if (!driverName || hasForbiddenTerm(driverName)) {
+          sendJson(res, 400, { ok: false, error: 'Invalid driver name' });
+          return true;
+        }
+        const trainedBy = sanitizeText(body?.trainedBy || 'GT Academy', 24) || 'GT Academy';
+        if (hasForbiddenTerm(trainedBy)) {
+          sendJson(res, 400, { ok: false, error: 'Invalid team name' });
+          return true;
+        }
+        const countryFlag = sanitizeText(body?.countryFlag || '🏁', 12) || '🏁';
+        const card = buildCareerMintedCard({
+          driverName,
+          countryFlag,
+          avgAttr: body?.avgAttr,
+          stars: body?.stars,
+          wins: body?.wins,
+          podiums: body?.podiums,
+          races,
+          traitHint: String(body?.traitHint || 'overtake_ace'),
+          trainedBy,
+        });
+        const minted = await db.mintCareerDriverCard({ deviceToken, seasonKey, card });
+        sendJson(res, minted.ok ? 200 : 400, minted);
         return true;
       }
 

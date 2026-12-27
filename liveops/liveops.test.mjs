@@ -366,7 +366,7 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(bronzeOpen.openedCards.length, 2);
     assert.equal(bronzeOpen.wallet.coins, 3000 - 350);
 
-    // Race XP awards XP to equipped cards
+    // Race XP awards XP + provenance (races/wins/podiums) to equipped cards
     const xpRes = await fetch(`${baseUrl}/api/fgtm/cards/race-xp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -375,6 +375,50 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(xpRes.ok, true);
     assert.equal(xpRes.xpGained, 90);
     assert.equal(xpRes.wallet.coins, 3000 - 350 + 200);
+    const eqCardAfterWin = xpRes.cards.find((c) => c.equippedSlot === 'driver1');
+    assert.equal(eqCardAfterWin.races, 1);
+    assert.equal(eqCardAfterWin.wins, 1);
+    assert.equal(eqCardAfterWin.podiums, 1);
+
+    // Career Trained Driver -> Tradeable Market Card Bridge (anti-exploit 1x/season)
+    const minted = await fetch(`${baseUrl}/api/fgtm/cards/mint-career-driver`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'card_seller_001',
+        seasonKey: 'slot0_s1',
+        driverName: 'K. Demir',
+        countryFlag: '🇹🇷',
+        avgAttr: 16,
+        stars: 4,
+        wins: 3,
+        podiums: 4,
+        races: 5,
+        traitHint: 'rain_master',
+        trainedBy: 'Bosphorus GT',
+      }),
+    }).then((r) => r.json());
+    assert.equal(minted.ok, true);
+    assert.equal(minted.card.source, 'career_academy');
+    assert.equal(minted.card.wins, 3);
+    assert.equal(minted.card.podiums, 4);
+    assert.equal(minted.card.races, 5);
+    assert.equal(minted.card.trainedBy, 'Bosphorus GT');
+
+    // Second export in same season rejected
+    const mintDup = await fetch(`${baseUrl}/api/fgtm/cards/mint-career-driver`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'card_seller_001',
+        seasonKey: 'slot0_s1',
+        driverName: 'K. Demir',
+        races: 5,
+        wins: 3,
+        podiums: 4,
+      }),
+    });
+    assert.equal(mintDup.status, 400);
 
     // Market: list an unequipped card (from free pack), enforce price band, bid + instant refund + buy now with 5% tax
     const sellCard = free1.openedCards[0];

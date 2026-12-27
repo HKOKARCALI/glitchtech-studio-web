@@ -37,6 +37,10 @@ function serializeCardRow(r) {
     equippedSlot: r.equipped_slot || null,
     inMarket: Boolean(r.in_market),
     source: r.source || 'pack',
+    races: Number(r.races || 0),
+    wins: Number(r.wins || 0),
+    podiums: Number(r.podiums || 0),
+    trainedBy: r.trained_by || null,
   };
 }
 
@@ -299,11 +303,27 @@ CREATE TABLE IF NOT EXISTS fgtm_player_cards (
   equipped_slot TEXT,
   in_market BOOLEAN NOT NULL DEFAULT FALSE,
   source TEXT NOT NULL DEFAULT 'pack',
+  races INT NOT NULL DEFAULT 0,
+  wins INT NOT NULL DEFAULT 0,
+  podiums INT NOT NULL DEFAULT 0,
+  trained_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE fgtm_player_cards ADD COLUMN IF NOT EXISTS races INT NOT NULL DEFAULT 0;
+ALTER TABLE fgtm_player_cards ADD COLUMN IF NOT EXISTS wins INT NOT NULL DEFAULT 0;
+ALTER TABLE fgtm_player_cards ADD COLUMN IF NOT EXISTS podiums INT NOT NULL DEFAULT 0;
+ALTER TABLE fgtm_player_cards ADD COLUMN IF NOT EXISTS trained_by TEXT;
 CREATE INDEX IF NOT EXISTS idx_fgtm_cards_owner
   ON fgtm_player_cards (owner_token);
+
+CREATE TABLE IF NOT EXISTS fgtm_career_mints (
+  device_token TEXT NOT NULL,
+  season_key TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (device_token, season_key)
+);
 
 CREATE TABLE IF NOT EXISTS fgtm_market_listings (
   listing_id TEXT PRIMARY KEY,
@@ -360,6 +380,7 @@ export function createMemoryDb() {
   const listings = new Map(); // listingId -> row
   const bids = [];
   const pushTokens = new Map(); // deviceToken -> row
+  const careerMints = new Map(); // `${deviceToken}::${seasonKey}` -> { cardId, createdAtMs }
   let aiScoutSeq = 0;
 
   const ensureMemWallet = (deviceToken, localCoinsHint = 900) => {
@@ -420,7 +441,7 @@ export function createMemoryDb() {
       // AI Paddock Scout liquidity bid in last 15 min on fair unbid player listings
       if (!l.is_ai_scout && !l.highest_bidder_token && remMs > 0 && remMs <= 15 * 60_000) {
         const snap = l.card_snapshot;
-        const band = getPriceBand(snap.rarity, snap.ovr, snap.level);
+        const band = getPriceBand(snap.rarity, snap.ovr, snap.level, snap.wins || 0, snap.podiums || 0);
         if (l.start_price <= Math.round(band.suggestedPrice * 1.15)) {
           l.current_bid = l.start_price;
           l.highest_bidder_token = 'ai_paddock_scout';
@@ -461,6 +482,10 @@ export function createMemoryDb() {
               equipped_slot: null,
               in_market: false,
               source: 'market',
+              races: Number(snap.races || 0),
+              wins: Number(snap.wins || 0),
+              podiums: Number(snap.podiums || 0),
+              trained_by: snap.trainedBy || null,
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             });
@@ -483,7 +508,7 @@ export function createMemoryDb() {
     for (let i = activeAi; i < 12; i++) {
       aiScoutSeq += 1;
       const sc = generateAiScoutCard(aiScoutSeq * 3 + 1);
-      const band = getPriceBand(sc.rarity, sc.ovr, sc.level);
+      const band = getPriceBand(sc.rarity, sc.ovr, sc.level, sc.wins || 0, sc.podiums || 0);
       const listingId = `lst_ai_${crypto.randomBytes(5).toString('hex')}`;
       const startPrice = Math.max(band.minPrice, Math.round((band.suggestedPrice * 0.85) / 10) * 10);
       const buyNowPrice = Math.min(band.maxPrice, Math.max(startPrice + 100, Math.round((band.suggestedPrice * 1.25) / 10) * 10));
@@ -1166,6 +1191,9 @@ export function createMemoryDb() {
           c.xp = next.xp;
           c.ovr = next.ovr;
           c.stats = next.stats;
+          c.races = Number(c.races || 0) + 1;
+          if (pos === 1) c.wins = Number(c.wins || 0) + 1;
+          if (pos <= 3) c.podiums = Number(c.podiums || 0) + 1;
           c.updated_at = new Date().toISOString();
           if (next.leveledUp) {
             levelUps.push({ cardId: c.card_id, name: c.name, level: next.level, ovr: next.ovr });
@@ -1207,7 +1235,7 @@ export function createMemoryDb() {
       if (!card || card.owner_token !== deviceToken) return { ok: false, error: 'Card not found' };
       if (card.in_market) return { ok: false, error: 'Card already listed' };
       if (card.equipped_slot) return { ok: false, error: 'Unequip card before selling' };
-      const band = getPriceBand(card.rarity, card.ovr, card.level);
+      const band = getPriceBand(card.rarity, card.ovr, card.level, card.wins || 0, card.podiums || 0);
       const sPrice = Math.round(Number(startPrice));
       const bPrice = Math.round(Number(buyNowPrice));
       if (!Number.isFinite(sPrice) || sPrice < band.minPrice || sPrice > band.maxPrice) {
@@ -1321,6 +1349,10 @@ export function createMemoryDb() {
           equipped_slot: null,
           in_market: false,
           source: 'market',
+          races: Number(snap.races || 0),
+          wins: Number(snap.wins || 0),
+          podiums: Number(snap.podiums || 0),
+          trained_by: snap.trainedBy || null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -1358,6 +1390,45 @@ export function createMemoryDb() {
     async getPushTokensSummary() {
       const all = Array.from(pushTokens.values());
       return { count: all.length, tokens: all.map((r) => ({ pushToken: r.push_token, platform: r.platform, locale: r.locale })) };
+    },
+    async mintCareerDriverCard({ deviceToken, seasonKey, card }) {
+      ensureMemWallet(deviceToken);
+      const mk = `${deviceToken}::${seasonKey}`;
+      if (careerMints.has(mk)) {
+        return { ok: false, error: 'Already exported a driver this career season' };
+      }
+      const nowMs = Date.now();
+      for (const [k, v] of careerMints.entries()) {
+        if (k.startsWith(`${deviceToken}::`) && nowMs - v.createdAtMs < 24 * 3600_000) {
+          return { ok: false, error: 'Career export cooldown: 1 driver per 24 hours' };
+        }
+      }
+      const row = {
+        card_id: card.cardId,
+        owner_token: deviceToken,
+        template_id: card.templateId,
+        name: card.name,
+        country_flag: card.countryFlag,
+        role: card.role,
+        rarity: card.rarity,
+        trait: card.trait,
+        ovr: card.ovr,
+        level: card.level,
+        xp: card.xp || 0,
+        stats: card.stats,
+        equipped_slot: null,
+        in_market: false,
+        source: 'career_academy',
+        races: Number(card.races || 0),
+        wins: Number(card.wins || 0),
+        podiums: Number(card.podiums || 0),
+        trained_by: card.trainedBy || null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      cards.set(row.card_id, row);
+      careerMints.set(mk, { cardId: row.card_id, createdAtMs: nowMs });
+      return { ok: true, card: serializeCardRow(row), cards: memOwnerCards(deviceToken) };
     },
   };
 }
@@ -2156,8 +2227,12 @@ export function createPostgresDb(connectionString) {
             xpGain
           );
           await client.query(
-            `UPDATE fgtm_player_cards SET level = $2, xp = $3, ovr = $4, stats = $5::jsonb, updated_at = NOW() WHERE card_id = $1`,
-            [c.card_id, next.level, next.xp, next.ovr, JSON.stringify(next.stats)]
+            `UPDATE fgtm_player_cards
+             SET level = $2, xp = $3, ovr = $4, stats = $5::jsonb,
+                 races = races + 1, wins = wins + $6, podiums = podiums + $7,
+                 updated_at = NOW()
+             WHERE card_id = $1`,
+            [c.card_id, next.level, next.xp, next.ovr, JSON.stringify(next.stats), pos === 1 ? 1 : 0, pos <= 3 ? 1 : 0]
           );
           if (next.leveledUp) {
             levelUps.push({ cardId: c.card_id, name: c.name, level: next.level, ovr: next.ovr });
@@ -2193,7 +2268,7 @@ export function createPostgresDb(connectionString) {
         );
         for (const l of soonRes.rows) {
           const snap = l.card_snapshot;
-          const band = getPriceBand(snap.rarity, snap.ovr, snap.level);
+          const band = getPriceBand(snap.rarity, snap.ovr, snap.level, snap.wins || 0, snap.podiums || 0);
           if (Number(l.start_price) <= Math.round(band.suggestedPrice * 1.15)) {
             await client.query(
               `UPDATE fgtm_market_listings
@@ -2229,9 +2304,9 @@ export function createPostgresDb(connectionString) {
               const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
               await client.query(
                 `INSERT INTO fgtm_player_cards
-                   (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market')`,
-                [newId, l.highest_bidder_token, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats)]
+                   (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source, races, wins, podiums, trained_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market',$13,$14,$15,$16)`,
+                [newId, l.highest_bidder_token, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats), Number(snap.races || 0), Number(snap.wins || 0), Number(snap.podiums || 0), snap.trainedBy || null]
               );
             }
           } else {
@@ -2255,7 +2330,7 @@ export function createPostgresDb(connectionString) {
         for (let i = 0; i < need; i++) {
           const seed = Math.floor(Math.random() * 1000) + i * 7;
           const sc = generateAiScoutCard(seed);
-          const band = getPriceBand(sc.rarity, sc.ovr, sc.level);
+          const band = getPriceBand(sc.rarity, sc.ovr, sc.level, sc.wins || 0, sc.podiums || 0);
           const listingId = `lst_ai_${crypto.randomBytes(5).toString('hex')}`;
           const startPrice = Math.max(band.minPrice, Math.round((band.suggestedPrice * 0.85) / 10) * 10);
           const buyNowPrice = Math.min(band.maxPrice, Math.max(startPrice + 100, Math.round((band.suggestedPrice * 1.25) / 10) * 10));
@@ -2314,7 +2389,7 @@ export function createPostgresDb(connectionString) {
           await client.query('ROLLBACK');
           return { ok: false, error: 'Unequip card before selling' };
         }
-        const band = getPriceBand(card.rarity, Number(card.ovr), Number(card.level));
+        const band = getPriceBand(card.rarity, Number(card.ovr), Number(card.level), Number(card.wins || 0), Number(card.podiums || 0));
         const sPrice = Math.round(Number(startPrice));
         const bPrice = Math.round(Number(buyNowPrice));
         if (!Number.isFinite(sPrice) || sPrice < band.minPrice || sPrice > band.maxPrice) {
@@ -2478,10 +2553,10 @@ export function createPostgresDb(connectionString) {
           const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
           const ins = await client.query(
             `INSERT INTO fgtm_player_cards
-               (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market')
+               (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source, races, wins, podiums, trained_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market',$13,$14,$15,$16)
              RETURNING *`,
-            [newId, deviceToken, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats)]
+            [newId, deviceToken, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats), Number(snap.races || 0), Number(snap.wins || 0), Number(snap.podiums || 0), snap.trainedBy || null]
           );
           boughtCard = serializeCardRow(ins.rows[0]);
         } else {
@@ -2528,6 +2603,65 @@ export function createPostgresDb(connectionString) {
         count: res.rows.length,
         tokens: res.rows.map((r) => ({ pushToken: r.push_token, platform: r.platform, locale: r.locale })),
       };
+    },
+    async mintCareerDriverCard({ deviceToken, seasonKey, card }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const existingSeason = await client.query(
+          'SELECT card_id FROM fgtm_career_mints WHERE device_token = $1 AND season_key = $2',
+          [deviceToken, seasonKey]
+        );
+        if (existingSeason.rows.length > 0) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Already exported a driver this career season' };
+        }
+        const recent = await client.query(
+          `SELECT 1 FROM fgtm_career_mints WHERE device_token = $1 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1`,
+          [deviceToken]
+        );
+        if (recent.rows.length > 0) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Career export cooldown: 1 driver per 24 hours' };
+        }
+        const ins = await client.query(
+          `INSERT INTO fgtm_player_cards
+             (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source, races, wins, podiums, trained_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'career_academy',$13,$14,$15,$16)
+           RETURNING *`,
+          [
+            card.cardId,
+            deviceToken,
+            card.templateId,
+            card.name,
+            card.countryFlag,
+            card.role,
+            card.rarity,
+            card.trait,
+            card.ovr,
+            card.level,
+            card.xp || 0,
+            JSON.stringify(card.stats),
+            Number(card.races || 0),
+            Number(card.wins || 0),
+            Number(card.podiums || 0),
+            card.trainedBy || null,
+          ]
+        );
+        await client.query(
+          'INSERT INTO fgtm_career_mints (device_token, season_key, card_id) VALUES ($1,$2,$3)',
+          [deviceToken, seasonKey, card.cardId]
+        );
+        await client.query('COMMIT');
+        const allCards = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return { ok: true, card: serializeCardRow(ins.rows[0]), cards: allCards.rows.map(serializeCardRow) };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
     },
   };
 }

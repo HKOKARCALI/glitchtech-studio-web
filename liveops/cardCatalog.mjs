@@ -159,7 +159,7 @@ export function getPackDef(packId) {
   return PACK_DEFS.find((p) => p.id === packId) || null;
 }
 
-export function getPriceBand(rarity, ovr, level = 1) {
+export function getPriceBand(rarity, ovr, level = 1, wins = 0, podiums = 0) {
   const rarityBase = {
     bronze: 220,
     silver: 550,
@@ -167,8 +167,9 @@ export function getPriceBand(rarity, ovr, level = 1) {
     legend: 2900,
   }[rarity] ?? 220;
   const lvlBonus = Math.max(0, (Number(level) || 1) - 1) * 140;
+  const provenanceBonus = Math.min(900, Math.max(0, Number(wins) || 0) * 55 + Math.max(0, Number(podiums) || 0) * 20);
   const ovrMult = Math.max(0.85, Math.min(1.6, 0.75 + (Number(ovr) || 68) / 140));
-  const mid = Math.round((rarityBase + lvlBonus) * ovrMult);
+  const mid = Math.round((rarityBase + lvlBonus + provenanceBonus) * ovrMult);
   const minPrice = Math.max(100, Math.round((mid * 0.55) / 10) * 10);
   const maxPrice = Math.max(minPrice + 200, Math.round((mid * 2.4) / 10) * 10);
   return { minPrice, maxPrice, suggestedPrice: Math.round(mid / 10) * 10 };
@@ -231,6 +232,10 @@ export function instantiateCardFromTemplate(tpl, opts = {}) {
     equippedSlot: opts.equippedSlot ?? null,
     inMarket: Boolean(opts.inMarket),
     source: opts.source || 'pack',
+    races: Math.max(0, Math.floor(Number(opts.races) || 0)),
+    wins: Math.max(0, Math.floor(Number(opts.wins) || 0)),
+    podiums: Math.max(0, Math.floor(Number(opts.podiums) || 0)),
+    trainedBy: opts.trainedBy || null,
   };
 }
 
@@ -294,7 +299,64 @@ export function generateAiScoutCard(seedNum = 0) {
   const idx = Math.abs(Math.floor(seedNum)) % CARD_TEMPLATES.length;
   const tpl = CARD_TEMPLATES[idx];
   const level = seedNum % 4 === 0 ? 3 : seedNum % 2 === 0 ? 2 : 1;
-  return instantiateCardFromTemplate(tpl, { level, source: 'ai_scout' });
+  const races = (seedNum % 5) + level * 2;
+  const wins = tpl.rarity === 'legend' ? Math.max(1, (seedNum % 4) + 1) : tpl.rarity === 'gold' ? (seedNum % 3) : seedNum % 2;
+  const podiums = Math.min(races, wins + (seedNum % 3) + (tpl.rarity === 'bronze' ? 0 : 1));
+  return instantiateCardFromTemplate(tpl, {
+    level,
+    source: 'ai_scout',
+    races,
+    wins,
+    podiums,
+  });
+}
+
+const VALID_CAREER_TRAITS = ['rain_master', 'tyre_whisperer', 'overtake_ace', 'quali_specialist', 'fuel_saver'];
+
+export function buildCareerMintedCard({
+  driverName,
+  countryFlag = '🏁',
+  avgAttr = 12,
+  stars = 3,
+  wins = 0,
+  podiums = 0,
+  races = 1,
+  traitHint = 'overtake_ace',
+  trainedBy = 'GT Academy',
+}) {
+  const cleanRaces = Math.max(1, Math.min(200, Math.floor(Number(races) || 1)));
+  const cleanWins = Math.max(0, Math.min(cleanRaces, Math.floor(Number(wins) || 0)));
+  const cleanPodiums = Math.max(cleanWins, Math.min(cleanRaces, Math.floor(Number(podiums) || 0)));
+  const rawAttr = Number(avgAttr) || 12;
+  const normalizedAttr = rawAttr <= 22 ? rawAttr * 4.5 : rawAttr; // support 0..20 or 40..99 scale
+  const starBoost = Math.max(1, Math.min(5, Number(stars) || 2.5)) * 2.4;
+  const winBoost = Math.min(6, cleanWins * 1.1 + cleanPodiums * 0.35);
+  let ovr = Math.round(Math.max(66, Math.min(92, 48 + normalizedAttr * 0.36 + starBoost + winBoost)));
+  if (ovr >= 90 && cleanWins < 3) ovr = 89;
+
+  const rarity = ovr >= 90 ? 'legend' : ovr >= 82 ? 'gold' : ovr >= 73 ? 'silver' : 'bronze';
+  const trait = VALID_CAREER_TRAITS.includes(traitHint) ? traitHint : 'overtake_ace';
+  const level = Math.max(1, Math.min(10, 1 + Math.floor(cleanRaces / 3) + Math.floor(cleanWins / 2)));
+  const tpl = {
+    templateId: 'career_custom_driver',
+    name: String(driverName || 'Academy Driver').slice(0, 28),
+    countryFlag: String(countryFlag || '🏁').slice(0, 12),
+    role: 'driver',
+    rarity,
+    trait,
+    baseOvr: ovr - (level - 1),
+  };
+  return instantiateCardFromTemplate(tpl, {
+    level,
+    ovrOffset: 0,
+    equippedSlot: null,
+    inMarket: false,
+    source: 'career_academy',
+    races: cleanRaces,
+    wins: cleanWins,
+    podiums: cleanPodiums,
+    trainedBy: String(trainedBy || 'GT Academy').slice(0, 24),
+  });
 }
 
 export function applyCardXp(card, xpGain) {

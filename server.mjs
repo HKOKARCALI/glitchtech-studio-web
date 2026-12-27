@@ -2,12 +2,40 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLiveOpsDb } from './liveops/db.mjs';
+import { createLiveOpsRouter } from './liveops/router.mjs';
+import { ensureDailyAndWeeklyContent, runTelemetryAnalyst } from './liveops/aiGenerator.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
+
+const liveOpsDb = createLiveOpsDb();
+const handleLiveOpsRequest = createLiveOpsRouter(liveOpsDb);
+
+async function initLiveOps() {
+  try {
+    await liveOpsDb.init();
+    await ensureDailyAndWeeklyContent(liveOpsDb);
+    console.log(`[fgtm-liveops] initialized (mode=${liveOpsDb.mode})`);
+  } catch (err) {
+    console.error('[fgtm-liveops] init warning (server stays up):', err?.message || err);
+  }
+  const timer = setInterval(async () => {
+    try {
+      await ensureDailyAndWeeklyContent(liveOpsDb);
+      const now = new Date();
+      if (now.getUTCDay() === 1 && now.getUTCHours() === 3) {
+        await runTelemetryAnalyst(liveOpsDb);
+      }
+    } catch (err) {
+      console.error('[fgtm-liveops] scheduled refresh warning:', err?.message || err);
+    }
+  }, 60 * 60 * 1000);
+  timer.unref?.();
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -91,6 +119,16 @@ const server = http.createServer((req, res) => {
     return;
   }
   const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if (parsed.pathname.startsWith('/api/fgtm')) {
+    handleLiveOpsRequest(req, res, parsed).catch((err) => {
+      console.error('[fgtm-liveops] unhandled:', err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Internal server error' }));
+      }
+    });
+    return;
+  }
   let pathname = decodeURIComponent(parsed.pathname);
   if (pathname.length > 1 && pathname.endsWith('/')) {
     pathname = pathname.slice(0, -1);
@@ -135,4 +173,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`GlitchTech Studio web listening on http://${HOST}:${PORT}`);
+  void initLiveOps();
 });

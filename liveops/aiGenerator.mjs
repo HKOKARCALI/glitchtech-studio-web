@@ -446,7 +446,7 @@ export function getAiProviderStatus() {
   if (process.env.GEMINI_API_KEY?.trim()) {
     return {
       provider: 'gemini',
-      model: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     };
   }
   if (process.env.OPENROUTER_API_KEY?.trim()) {
@@ -485,7 +485,7 @@ function parseJsonSafe(raw) {
 
 async function callOptionalLlmJson(prompt) {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
   const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const openrouterModel = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.5-flash-lite';
   const openaiKey = process.env.OPENAI_API_KEY?.trim();

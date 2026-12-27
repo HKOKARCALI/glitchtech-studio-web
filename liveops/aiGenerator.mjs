@@ -504,7 +504,7 @@ async function callOptionalLlmJson(prompt) {
           model: openrouterModel,
           response_format: { type: 'json_object' },
           temperature: 0.75,
-          max_tokens: 1400,
+          max_tokens: 1600,
           messages: [
             {
               role: 'system',
@@ -591,14 +591,21 @@ export async function generateDailyBundle(dayKey) {
   const fallbackDilemmas = validateDailyDilemmas(pickSeeded(PADDOCK_DILEMMA_POOL, `dil_${dayKey}`, 3));
   const fallbackShowcase = validateDailyShopShowcase(pickSeeded(COSMETIC_IDS_POOL, `shop_${dayKey}`, 3));
 
-  const llm = await callOptionalLlmJson(
-    `Generate daily fictional motorsport manager LiveOps JSON for ${dayKey} (EN and TR). ` +
-      `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
-      `Return {"dailyNews":[3 items with sender,subjectEn,subjectTr,bodyEn,bodyTr],"dailyDilemmas":[3 items with outlet,handle,promptEn,promptTr,choices:[3 items with id,labelEn,labelTr,resultEn,resultTr,effect:{fundsDeltaUsd,rpDelta,moraleDeltaPct,coinsDelta}]]}.`
-  );
+  const [llmNews, llmDil] = await Promise.all([
+    callOptionalLlmJson(
+      `Generate 3 daily fictional motorsport manager news items for ${dayKey} (EN and TR). ` +
+        `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
+        `Keep each body concise (under 140 chars). Return {"dailyNews":[3 items with sender,subjectEn,subjectTr,bodyEn,bodyTr]}.`
+    ),
+    callOptionalLlmJson(
+      `Generate 2 daily fictional motorsport manager press dilemma cards for ${dayKey} (EN and TR). ` +
+        `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
+        `Keep text concise. Return {"dailyDilemmas":[2 items with outlet,handle,promptEn,promptTr,choices:[3 items with id,labelEn,labelTr,resultEn,resultTr,effect:{fundsDeltaUsd,rpDelta,moraleDeltaPct,coinsDelta}]]}.`
+    ),
+  ]);
 
-  const aiNews = llm ? validateDailyNews(llm.dailyNews) : null;
-  const aiDilemmas = llm ? validateDailyDilemmas(llm.dailyDilemmas) : null;
+  const aiNews = llmNews ? validateDailyNews(llmNews.dailyNews) : null;
+  const aiDilemmas = llmDil ? validateDailyDilemmas(llmDil.dailyDilemmas) : null;
 
   return {
     payload: {

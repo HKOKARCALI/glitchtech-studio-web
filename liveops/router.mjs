@@ -19,6 +19,7 @@ import {
   getUtcDayKey,
   runTelemetryAnalyst,
 } from './aiGenerator.mjs';
+import { DEFAULT_ANNOUNCEMENTS, MARKET_TAX_PCT, PACK_DEFS, PITY_THRESHOLD } from './cardCatalog.mjs';
 
 const MAX_BODY_BYTES = 128 * 1024;
 
@@ -120,9 +121,12 @@ export function createLiveOpsRouter(db) {
       // GET /api/fgtm/health
       if (req.method === 'GET' && pathname === '/api/fgtm/health') {
         let dbStatus = 'disconnected';
+        let pushDevices = 0;
         try {
           await db.ping();
           dbStatus = db.mode === 'postgres' ? 'connected' : 'memory';
+          const ps = await db.getPushTokensSummary();
+          pushDevices = ps.count;
         } catch {
           dbStatus = 'error';
         }
@@ -131,6 +135,7 @@ export function createLiveOpsRouter(db) {
           service: 'fgtm-liveops',
           db: dbStatus,
           ai: getAiProviderStatus(),
+          pushDevices,
           weekKey: getIsoWeekKey(),
           dayKey: getUtcDayKey(),
         });
@@ -143,6 +148,14 @@ export function createLiveOpsRouter(db) {
         const { weekKey, dayKey, weeklyRow, dailyRow } = await ensureDailyAndWeeklyContent(db, { now });
         const tuningRow = await db.getConfig('balance_tuning');
         const balanceTuning = clampBalanceTuning(tuningRow?.payload ?? DEFAULT_BALANCE_TUNING);
+        const annRow = await db.getConfig('announcements');
+        const allAnnouncements = Array.isArray(annRow?.payload) && annRow.payload.length > 0
+          ? annRow.payload
+          : DEFAULT_ANNOUNCEMENTS;
+        const nowMs = now.getTime();
+        const announcements = allAnnouncements
+          .filter((a) => a && a.active !== false && (!a.expiresAtIso || new Date(a.expiresAtIso).getTime() > nowMs))
+          .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
 
         const nextMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
         const daysToMon = (8 - (nextMonday.getUTCDay() || 7)) % 7 || 7;
@@ -158,6 +171,10 @@ export function createLiveOpsRouter(db) {
           dailyNews: dailyRow?.payload?.dailyNews ?? [],
           dailyDilemmas: dailyRow?.payload?.dailyDilemmas ?? [],
           dailyShopShowcase: dailyRow?.payload?.dailyShopShowcase ?? [],
+          announcements,
+          packCatalog: PACK_DEFS,
+          marketTaxPct: MARKET_TAX_PCT,
+          pityThreshold: PITY_THRESHOLD,
           paddockPassSeason: {
             id: '2026-S01',
             titleEn: 'GT WORLD TOUR',
@@ -580,10 +597,259 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      // ==================== CARDS, PACKS & SERVER WALLET ====================
+      if (req.method === 'GET' && pathname === '/api/fgtm/cards/inventory') {
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (!deviceToken) {
+          sendJson(res, 400, { ok: false, error: 'Missing or invalid deviceToken' });
+          return true;
+        }
+        const localCoinsHint = Number(parsedUrl.searchParams.get('localCoinsHint') || 900);
+        const inv = await db.getOrInitWalletAndCards({ deviceToken, localCoinsHint });
+        sendJson(res, 200, { ok: true, ...inv, dayKey: getUtcDayKey(), packCatalog: PACK_DEFS, marketTaxPct: MARKET_TAX_PCT, pityThreshold: PITY_THRESHOLD });
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/cards/open-pack') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`pack:${deviceToken}`, 30)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const resPack = await db.openCardPack({ deviceToken, packId: String(body?.packId || ''), dayKey: getUtcDayKey() });
+        sendJson(res, resPack.ok ? 200 : 400, resPack);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/cards/equip') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        const resEq = await db.equipPlayerCard({
+          deviceToken,
+          cardId: String(body?.cardId || ''),
+          slot: body?.slot ? String(body.slot) : null,
+        });
+        sendJson(res, resEq.ok ? 200 : 400, resEq);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/cards/race-xp') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`cardxp:${deviceToken}`, 30)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const resXp = await db.awardEquippedCardsRaceXp({
+          deviceToken,
+          bestPos: body?.bestPos,
+          raceCoinsDelta: body?.raceCoinsDelta ?? 0,
+        });
+        sendJson(res, 200, resXp);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/wallet/credit') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`wcredit:${deviceToken}`, 20)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const out = await db.creditWalletCoins({ deviceToken, delta: body?.delta });
+        sendJson(res, 200, { ok: true, ...out });
+        return true;
+      }
+
+      // ==================== GLOBAL TRANSFER MARKET ====================
+      if (req.method === 'GET' && pathname === '/api/fgtm/market/listings') {
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        const data = await db.listMarketListings({
+          deviceToken,
+          role: sanitizeText(parsedUrl.searchParams.get('role') || '', 24),
+          rarity: sanitizeText(parsedUrl.searchParams.get('rarity') || '', 16),
+          minOvr: Number(parsedUrl.searchParams.get('minOvr') || 0),
+          maxPrice: Number(parsedUrl.searchParams.get('maxPrice') || 0),
+          tab: sanitizeText(parsedUrl.searchParams.get('tab') || 'browse', 16),
+        });
+        sendJson(res, 200, data);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/market/list') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`mlist:${deviceToken}`, 20)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const sellerName = sanitizeText(body?.sellerName || 'GT Racing', 24) || 'GT Racing';
+        if (hasForbiddenTerm(sellerName)) { sendJson(res, 400, { ok: false, error: 'Invalid seller name' }); return true; }
+        const out = await db.createMarketListing({
+          deviceToken,
+          sellerName,
+          cardId: String(body?.cardId || ''),
+          startPrice: body?.startPrice,
+          buyNowPrice: body?.buyNowPrice,
+          durationHours: body?.durationHours ?? 6,
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/market/cancel') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        const out = await db.cancelMarketListing({ deviceToken, listingId: String(body?.listingId || '') });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/market/bid') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`mbid:${deviceToken}`, 40)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const bidderName = sanitizeText(body?.bidderName || 'GT Racing', 24) || 'GT Racing';
+        const out = await db.placeMarketBid({
+          deviceToken,
+          bidderName,
+          listingId: String(body?.listingId || ''),
+          amount: body?.amount,
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/market/buy-now') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`mbuy:${deviceToken}`, 30)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const buyerName = sanitizeText(body?.buyerName || 'GT Racing', 24) || 'GT Racing';
+        const out = await db.buyNowMarketListing({
+          deviceToken,
+          buyerName,
+          listingId: String(body?.listingId || ''),
+        });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return true;
+      }
+
+      // ==================== PUSH TOKEN REGISTRATION ====================
+      if (req.method === 'POST' && pathname === '/api/fgtm/push/register') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        const pushToken = typeof body?.pushToken === 'string' ? body.pushToken.trim().slice(0, 512) : '';
+        if (!deviceToken || pushToken.length < 8) {
+          sendJson(res, 400, { ok: false, error: 'Invalid deviceToken or pushToken' });
+          return true;
+        }
+        const platform = ['ios', 'android', 'web'].includes(body?.platform) ? body.platform : 'unknown';
+        const locale = sanitizeText(body?.locale || 'en', 10) || 'en';
+        await db.registerPushToken({ deviceToken, pushToken, platform, locale });
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+
       // Admin endpoints
       if (pathname.startsWith('/api/fgtm/admin/')) {
         if (!verifyAdminKey(req)) {
           sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+          return true;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/fgtm/admin/announcements') {
+          const annRow = await db.getConfig('announcements');
+          const list = Array.isArray(annRow?.payload) && annRow.payload.length > 0 ? annRow.payload : DEFAULT_ANNOUNCEMENTS;
+          const ps = await db.getPushTokensSummary();
+          sendJson(res, 200, { ok: true, announcements: list, pushDevices: ps.count });
+          return true;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/fgtm/admin/announcements') {
+          const body = await readJsonBody(req);
+          const titleEn = sanitizeText(body?.titleEn || '', 80);
+          const titleTr = sanitizeText(body?.titleTr || titleEn, 80);
+          const bodyEn = sanitizeText(body?.bodyEn || '', 320);
+          const bodyTr = sanitizeText(body?.bodyTr || bodyEn, 320);
+          if (!titleEn || !bodyEn) {
+            sendJson(res, 400, { ok: false, error: 'titleEn and bodyEn are required' });
+            return true;
+          }
+          const annRow = await db.getConfig('announcements');
+          const cur = Array.isArray(annRow?.payload) && annRow.payload.length > 0
+            ? [...annRow.payload]
+            : [...DEFAULT_ANNOUNCEMENTS];
+          const allowedCta = ['cards', 'market', 'global', 'league', 'crisis', 'pass', 'none'];
+          const ctaTarget = allowedCta.includes(body?.ctaTarget) ? body.ctaTarget : 'cards';
+          const item = {
+            id: `ann_${crypto.randomBytes(4).toString('hex')}`,
+            active: true,
+            priority: Math.max(1, Math.min(999, Math.round(Number(body?.priority || 120)))),
+            badgeEn: sanitizeText(body?.badgeEn || 'LIVEOPS NEWS', 36),
+            badgeTr: sanitizeText(body?.badgeTr || 'LIVEOPS HABER', 36),
+            titleEn,
+            titleTr,
+            bodyEn,
+            bodyTr,
+            highlightsEn: Array.isArray(body?.highlightsEn) ? body.highlightsEn.map((h) => sanitizeText(String(h), 90)).filter(Boolean).slice(0, 4) : [],
+            highlightsTr: Array.isArray(body?.highlightsTr) ? body.highlightsTr.map((h) => sanitizeText(String(h), 90)).filter(Boolean).slice(0, 4) : [],
+            ctaLabelEn: sanitizeText(body?.ctaLabelEn || 'CHECK IT OUT', 32),
+            ctaLabelTr: sanitizeText(body?.ctaLabelTr || 'HEMEN GÖR', 32),
+            ctaTarget,
+            expiresAtIso: body?.expiresAtIso || new Date(Date.now() + 30 * 86400_000).toISOString(),
+          };
+          const updated = [item, ...cur].slice(0, 12);
+          await db.setConfig('announcements', updated, 'admin');
+          sendJson(res, 200, { ok: true, announcement: item, announcements: updated });
+          return true;
+        }
+
+        const annDelMatch = pathname.match(/^\/api\/fgtm\/admin\/announcements\/([A-Za-z0-9_-]+)$/);
+        if (req.method === 'DELETE' && annDelMatch) {
+          const id = annDelMatch[1];
+          const annRow = await db.getConfig('announcements');
+          const cur = Array.isArray(annRow?.payload) && annRow.payload.length > 0
+            ? [...annRow.payload]
+            : [...DEFAULT_ANNOUNCEMENTS];
+          const updated = cur.filter((a) => a.id !== id);
+          await db.setConfig('announcements', updated, 'admin');
+          sendJson(res, 200, { ok: true, announcements: updated });
+          return true;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/fgtm/admin/push/broadcast') {
+          const body = await readJsonBody(req);
+          const title = sanitizeText(body?.title || 'Formula GT Manager', 80);
+          const message = sanitizeText(body?.body || '', 220);
+          const deepLink = sanitizeText(body?.deepLink || 'cards', 24);
+          if (!message) { sendJson(res, 400, { ok: false, error: 'Push body is required' }); return true; }
+          const summary = await db.getPushTokensSummary();
+          const fcmKey = process.env.FCM_SERVER_KEY;
+          if (!fcmKey) {
+            sendJson(res, 200, {
+              ok: true,
+              sent: 0,
+              registeredDevices: summary.count,
+              note: 'Configure FCM_SERVER_KEY on Railway to deliver live remote pushes.',
+            });
+            return true;
+          }
+          let sent = 0;
+          for (const t of summary.tokens) {
+            try {
+              const r = await fetch('https://fcm.googleapis.com/fcm/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `key=${fcmKey}` },
+                body: JSON.stringify({
+                  to: t.pushToken,
+                  notification: { title, body: message },
+                  data: { deepLink },
+                }),
+              });
+              if (r.ok) sent += 1;
+            } catch {
+              // continue
+            }
+          }
+          sendJson(res, 200, { ok: true, sent, registeredDevices: summary.count });
           return true;
         }
 

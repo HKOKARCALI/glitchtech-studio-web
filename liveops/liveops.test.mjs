@@ -333,6 +333,112 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(gBoard.top100[1].teamName, 'Renamed Rookie');
     assert.equal(gBoard.top100[1].isYou, true);
     assert.equal(gBoard.playerEntry.rank, 2);
+
+    // ==================== v1.2 CARDS, PACKS, GLOBAL MARKET, POPUPS & PUSH ====================
+    const invA = await fetch(`${baseUrl}/api/fgtm/cards/inventory?deviceToken=card_seller_001&localCoinsHint=3000`).then((r) => r.json());
+    assert.equal(invA.ok, true);
+    assert.equal(invA.wallet.coins, 3000);
+    assert.equal(invA.cards.length, 4);
+
+    // Daily free pack works once, rejected second time
+    const free1 = await fetch(`${baseUrl}/api/fgtm/cards/open-pack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', packId: 'daily_free_pack' }),
+    }).then((r) => r.json());
+    assert.equal(free1.ok, true);
+    assert.equal(free1.openedCards.length, 1);
+
+    const free2 = await fetch(`${baseUrl}/api/fgtm/cards/open-pack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', packId: 'daily_free_pack' }),
+    });
+    assert.equal(free2.status, 400);
+
+    // Paid pack deducts coins and increments pity counter
+    const bronzeOpen = await fetch(`${baseUrl}/api/fgtm/cards/open-pack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', packId: 'bronze_pack' }),
+    }).then((r) => r.json());
+    assert.equal(bronzeOpen.ok, true);
+    assert.equal(bronzeOpen.openedCards.length, 2);
+    assert.equal(bronzeOpen.wallet.coins, 3000 - 350);
+
+    // Race XP awards XP to equipped cards
+    const xpRes = await fetch(`${baseUrl}/api/fgtm/cards/race-xp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', bestPos: 1, raceCoinsDelta: 200 }),
+    }).then((r) => r.json());
+    assert.equal(xpRes.ok, true);
+    assert.equal(xpRes.xpGained, 90);
+    assert.equal(xpRes.wallet.coins, 3000 - 350 + 200);
+
+    // Market: list an unequipped card (from free pack), enforce price band, bid + instant refund + buy now with 5% tax
+    const sellCard = free1.openedCards[0];
+    const badList = await fetch(`${baseUrl}/api/fgtm/market/list`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', sellerName: 'Seller GT', cardId: sellCard.cardId, startPrice: 5, buyNowPrice: 10 }),
+    });
+    assert.equal(badList.status, 400);
+
+    const marketInit = await fetch(`${baseUrl}/api/fgtm/market/listings?deviceToken=card_buyer_002`).then((r) => r.json());
+    assert.equal(marketInit.ok, true);
+    assert.ok(marketInit.listings.length >= 12);
+
+    // Use a valid bronze/silver price band inside any rarity
+    const rarityBase = { bronze: 220, silver: 550, gold: 1350, legend: 2900 }[sellCard.rarity] || 220;
+    const ovrMult = Math.max(0.85, Math.min(1.6, 0.75 + sellCard.ovr / 140));
+    const safeStart = Math.max(150, Math.round((rarityBase * ovrMult * 0.9) / 10) * 10);
+    const safeBuy = safeStart + 200;
+    const listed = await fetch(`${baseUrl}/api/fgtm/market/list`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', sellerName: 'Seller GT', cardId: sellCard.cardId, startPrice: safeStart, buyNowPrice: safeBuy, durationHours: 6 }),
+    }).then((r) => r.json());
+    assert.equal(listed.ok, true);
+
+    await fetch(`${baseUrl}/api/fgtm/cards/inventory?deviceToken=card_bidder_003&localCoinsHint=5000`);
+    await fetch(`${baseUrl}/api/fgtm/cards/inventory?deviceToken=card_buyer_004&localCoinsHint=5000`);
+    const bid1 = await fetch(`${baseUrl}/api/fgtm/market/bid`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_bidder_003', bidderName: 'Bidder 3', listingId: listed.listing.listingId, amount: safeStart }),
+    }).then((r) => r.json());
+    assert.equal(bid1.ok, true);
+    assert.equal(bid1.wallet.coins, 5000 - safeStart);
+
+    // Buy now refunds bidder_003 instantly and pays seller 95% (5% Paddock tax)
+    const buyNow = await fetch(`${baseUrl}/api/fgtm/market/buy-now`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_buyer_004', buyerName: 'Buyer 4', listingId: listed.listing.listingId }),
+    }).then((r) => r.json());
+    assert.equal(buyNow.ok, true);
+    assert.equal(buyNow.card.cardId, sellCard.cardId);
+
+    const bidderAfter = await fetch(`${baseUrl}/api/fgtm/cards/inventory?deviceToken=card_bidder_003`).then((r) => r.json());
+    assert.equal(bidderAfter.wallet.coins, 5000);
+
+    // Admin announcement popup & push token registration
+    const pushReg = await fetch(`${baseUrl}/api/fgtm/push/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'card_seller_001', pushToken: 'fcm_tok_demo_123456', platform: 'ios', locale: 'tr' }),
+    }).then((r) => r.json());
+    assert.equal(pushReg.ok, true);
+
+    const annCreate = await fetch(`${baseUrl}/api/fgtm/admin/announcements`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': 'test-secret-admin-key' },
+      body: JSON.stringify({ titleEn: 'Flash Gold Event', titleTr: 'Altın Etkinlik', bodyEn: '2x Card XP this weekend!', bodyTr: 'Hafta sonu 2x Kart XP!', ctaTarget: 'cards' }),
+    }).then((r) => r.json());
+    assert.equal(annCreate.ok, true);
+    const cfgAfterAnn = await fetch(`${baseUrl}/api/fgtm/config`).then((r) => r.json());
+    assert.ok(cfgAfterAnn.announcements.some((a) => a.titleEn === 'Flash Gold Event'));
   } finally {
     server.close();
   }

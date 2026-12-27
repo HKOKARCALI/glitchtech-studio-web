@@ -1,7 +1,65 @@
+import crypto from 'node:crypto';
 import pg from 'pg';
 import { LEAGUE_TIERS } from './guardrails.mjs';
+import {
+  MARKET_TAX_PCT,
+  applyCardXp,
+  generateAiScoutCard,
+  generateStarterCards,
+  getPackDef,
+  getPriceBand,
+  rollPackCards,
+} from './cardCatalog.mjs';
 
 const { Pool } = pg;
+
+function isRoleValidForSlot(role, slot) {
+  if (!slot) return true;
+  if (slot === 'driver1' || slot === 'driver2') return role === 'driver';
+  if (slot === 'engineer') return role === 'chief_engineer' || role === 'strategist';
+  if (slot === 'pit_chief') return role === 'pit_chief';
+  return false;
+}
+
+function serializeCardRow(r) {
+  return {
+    cardId: r.card_id,
+    templateId: r.template_id,
+    name: r.name,
+    countryFlag: r.country_flag,
+    role: r.role,
+    rarity: r.rarity,
+    trait: r.trait,
+    ovr: Number(r.ovr),
+    level: Number(r.level),
+    xp: Number(r.xp),
+    stats: r.stats,
+    equippedSlot: r.equipped_slot || null,
+    inMarket: Boolean(r.in_market),
+    source: r.source || 'pack',
+  };
+}
+
+function serializeListingRow(r, viewerToken = null) {
+  const card = typeof r.card_snapshot === 'string' ? JSON.parse(r.card_snapshot) : r.card_snapshot;
+  return {
+    listingId: r.listing_id,
+    cardId: r.card_id,
+    card,
+    sellerToken: r.seller_token === viewerToken ? r.seller_token : undefined,
+    sellerName: r.seller_name,
+    isAiScout: Boolean(r.is_ai_scout),
+    isMine: Boolean(viewerToken && r.seller_token === viewerToken),
+    isHighBidder: Boolean(viewerToken && r.highest_bidder_token === viewerToken),
+    startPrice: Number(r.start_price),
+    buyNowPrice: Number(r.buy_now_price),
+    currentBid: r.current_bid === null ? null : Number(r.current_bid),
+    bidCount: Number(r.bid_count || 0),
+    status: r.status,
+    expiresAtIso: new Date(r.expires_at).toISOString(),
+    createdAtIso: new Date(r.created_at).toISOString(),
+  };
+}
 
 const AI_LEAGUE_TEAMS = [
   ['Scuderia Rosso', '🇮🇹'], ['Papaya Velocity', '🇬🇧'], ['Silver Arrowworks', '🇩🇪'],
@@ -216,6 +274,74 @@ CREATE TABLE IF NOT EXISTS fgtm_global_leaderboard (
 );
 CREATE INDEX IF NOT EXISTS idx_fgtm_global_rank
   ON fgtm_global_leaderboard (global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC);
+
+CREATE TABLE IF NOT EXISTS fgtm_wallets (
+  device_token TEXT PRIMARY KEY,
+  coins INT NOT NULL DEFAULT 900,
+  pity_counter INT NOT NULL DEFAULT 0,
+  free_pack_last_day TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS fgtm_player_cards (
+  card_id TEXT PRIMARY KEY,
+  owner_token TEXT NOT NULL,
+  template_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  country_flag TEXT NOT NULL DEFAULT '🏁',
+  role TEXT NOT NULL,
+  rarity TEXT NOT NULL,
+  trait TEXT NOT NULL,
+  ovr INT NOT NULL,
+  level INT NOT NULL DEFAULT 1,
+  xp INT NOT NULL DEFAULT 0,
+  stats JSONB NOT NULL,
+  equipped_slot TEXT,
+  in_market BOOLEAN NOT NULL DEFAULT FALSE,
+  source TEXT NOT NULL DEFAULT 'pack',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fgtm_cards_owner
+  ON fgtm_player_cards (owner_token);
+
+CREATE TABLE IF NOT EXISTS fgtm_market_listings (
+  listing_id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL,
+  card_snapshot JSONB NOT NULL,
+  seller_token TEXT NOT NULL,
+  seller_name TEXT NOT NULL,
+  is_ai_scout BOOLEAN NOT NULL DEFAULT FALSE,
+  start_price INT NOT NULL,
+  buy_now_price INT NOT NULL,
+  current_bid INT,
+  highest_bidder_token TEXT,
+  highest_bidder_name TEXT,
+  bid_count INT NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  settled_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_fgtm_market_active
+  ON fgtm_market_listings (status, expires_at ASC);
+
+CREATE TABLE IF NOT EXISTS fgtm_market_bids (
+  id BIGSERIAL PRIMARY KEY,
+  listing_id TEXT NOT NULL,
+  bidder_token TEXT NOT NULL,
+  bidder_name TEXT NOT NULL,
+  amount INT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS fgtm_push_tokens (
+  device_token TEXT PRIMARY KEY,
+  push_token TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'unknown',
+  locale TEXT NOT NULL DEFAULT 'en',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export function createMemoryDb() {
@@ -229,6 +355,159 @@ export function createMemoryDb() {
   const leagueProfiles = new Map();
   const leagueStandings = new Map(); // `${weekKey}::${deviceToken}` -> row
   const globalLeaderboard = new Map(); // deviceToken -> row
+  const wallets = new Map(); // deviceToken -> row
+  const cards = new Map(); // cardId -> row
+  const listings = new Map(); // listingId -> row
+  const bids = [];
+  const pushTokens = new Map(); // deviceToken -> row
+  let aiScoutSeq = 0;
+
+  const ensureMemWallet = (deviceToken, localCoinsHint = 900) => {
+    let w = wallets.get(deviceToken);
+    if (!w) {
+      const startCoins = Math.min(5000, Math.max(900, Math.round(Number(localCoinsHint) || 900)));
+      w = {
+        device_token: deviceToken,
+        coins: startCoins,
+        pity_counter: 0,
+        free_pack_last_day: null,
+        updated_at: new Date().toISOString(),
+      };
+      wallets.set(deviceToken, w);
+      for (const c of generateStarterCards()) {
+        cards.set(c.cardId, {
+          card_id: c.cardId,
+          owner_token: deviceToken,
+          template_id: c.templateId,
+          name: c.name,
+          country_flag: c.countryFlag,
+          role: c.role,
+          rarity: c.rarity,
+          trait: c.trait,
+          ovr: c.ovr,
+          level: c.level,
+          xp: c.xp,
+          stats: c.stats,
+          equipped_slot: c.equippedSlot,
+          in_market: false,
+          source: c.source,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      }
+    }
+    return w;
+  };
+
+  const memWalletView = (w) => ({
+    coins: Number(w.coins),
+    pityCounter: Number(w.pity_counter),
+    freePackLastDay: w.free_pack_last_day || '',
+  });
+
+  const memOwnerCards = (deviceToken) =>
+    Array.from(cards.values())
+      .filter((c) => c.owner_token === deviceToken)
+      .sort((a, b) => Number(b.ovr) - Number(a.ovr))
+      .map(serializeCardRow);
+
+  const settleAndSeedMemMarket = () => {
+    const nowMs = Date.now();
+    for (const l of listings.values()) {
+      if (l.status !== 'active') continue;
+      const expMs = new Date(l.expires_at).getTime();
+      const remMs = expMs - nowMs;
+      // AI Paddock Scout liquidity bid in last 15 min on fair unbid player listings
+      if (!l.is_ai_scout && !l.highest_bidder_token && remMs > 0 && remMs <= 15 * 60_000) {
+        const snap = l.card_snapshot;
+        const band = getPriceBand(snap.rarity, snap.ovr, snap.level);
+        if (l.start_price <= Math.round(band.suggestedPrice * 1.15)) {
+          l.current_bid = l.start_price;
+          l.highest_bidder_token = 'ai_paddock_scout';
+          l.highest_bidder_name = 'AI Paddock Scout';
+          l.bid_count = (l.bid_count || 0) + 1;
+        }
+      }
+      if (expMs <= nowMs) {
+        if (l.highest_bidder_token) {
+          l.status = 'sold';
+          l.settled_at = new Date().toISOString();
+          if (!l.is_ai_scout) {
+            const sellerW = ensureMemWallet(l.seller_token);
+            sellerW.coins += Math.round(Number(l.current_bid) * (1 - MARKET_TAX_PCT / 100));
+            const existingCard = cards.get(l.card_id);
+            if (existingCard) {
+              existingCard.owner_token = l.highest_bidder_token;
+              existingCard.equipped_slot = null;
+              existingCard.in_market = false;
+              existingCard.updated_at = new Date().toISOString();
+            }
+          } else {
+            const snap = l.card_snapshot;
+            const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
+            cards.set(newId, {
+              card_id: newId,
+              owner_token: l.highest_bidder_token,
+              template_id: snap.templateId,
+              name: snap.name,
+              country_flag: snap.countryFlag,
+              role: snap.role,
+              rarity: snap.rarity,
+              trait: snap.trait,
+              ovr: snap.ovr,
+              level: snap.level,
+              xp: snap.xp || 0,
+              stats: snap.stats,
+              equipped_slot: null,
+              in_market: false,
+              source: 'market',
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+          }
+        } else {
+          l.status = 'expired';
+          l.settled_at = new Date().toISOString();
+          if (!l.is_ai_scout) {
+            const existingCard = cards.get(l.card_id);
+            if (existingCard) {
+              existingCard.in_market = false;
+              existingCard.updated_at = new Date().toISOString();
+            }
+          }
+        }
+      }
+    }
+
+    const activeAi = Array.from(listings.values()).filter((l) => l.status === 'active' && l.is_ai_scout).length;
+    for (let i = activeAi; i < 12; i++) {
+      aiScoutSeq += 1;
+      const sc = generateAiScoutCard(aiScoutSeq * 3 + 1);
+      const band = getPriceBand(sc.rarity, sc.ovr, sc.level);
+      const listingId = `lst_ai_${crypto.randomBytes(5).toString('hex')}`;
+      const startPrice = Math.max(band.minPrice, Math.round((band.suggestedPrice * 0.85) / 10) * 10);
+      const buyNowPrice = Math.min(band.maxPrice, Math.max(startPrice + 100, Math.round((band.suggestedPrice * 1.25) / 10) * 10));
+      const durMs = ((aiScoutSeq % 10) + 2) * 60 * 60_000;
+      listings.set(listingId, {
+        listing_id: listingId,
+        card_id: sc.cardId,
+        card_snapshot: sc,
+        seller_token: 'ai_paddock_scout',
+        seller_name: 'Paddock Scout',
+        is_ai_scout: true,
+        start_price: startPrice,
+        buy_now_price: buyNowPrice,
+        current_bid: null,
+        highest_bidder_token: null,
+        highest_bidder_name: null,
+        bid_count: 0,
+        status: 'active',
+        expires_at: new Date(nowMs + durMs).toISOString(),
+        created_at: new Date().toISOString(),
+        settled_at: null,
+      });
+    }
+  };
 
   const sanitizePit = (ms) => {
     const n = Number(ms);
@@ -777,6 +1056,308 @@ export function createMemoryDb() {
         playerEntry,
         percentile,
       };
+    },
+    async getOrInitWalletAndCards({ deviceToken, localCoinsHint = 900 }) {
+      const w = ensureMemWallet(deviceToken, localCoinsHint);
+      return { wallet: memWalletView(w), cards: memOwnerCards(deviceToken) };
+    },
+    async creditWalletCoins({ deviceToken, delta }) {
+      const w = ensureMemWallet(deviceToken);
+      const clean = Math.max(0, Math.min(5000, Math.round(Number(delta) || 0)));
+      w.coins += clean;
+      w.updated_at = new Date().toISOString();
+      return { wallet: memWalletView(w) };
+    },
+    async openCardPack({ deviceToken, packId, dayKey }) {
+      const pack = getPackDef(packId);
+      if (!pack) return { ok: false, error: 'Unknown pack' };
+      const w = ensureMemWallet(deviceToken);
+      if (pack.dailyFree) {
+        if (w.free_pack_last_day === dayKey) {
+          return { ok: false, error: 'Daily free pack already claimed today' };
+        }
+        w.free_pack_last_day = dayKey;
+      } else {
+        if (w.coins < pack.priceCoins) {
+          return { ok: false, error: 'Insufficient Pit Coins' };
+        }
+        w.coins -= pack.priceCoins;
+      }
+      const rolled = rollPackCards(packId, w.pity_counter);
+      w.pity_counter = rolled.nextPity;
+      w.updated_at = new Date().toISOString();
+      for (const c of rolled.cards) {
+        cards.set(c.cardId, {
+          card_id: c.cardId,
+          owner_token: deviceToken,
+          template_id: c.templateId,
+          name: c.name,
+          country_flag: c.countryFlag,
+          role: c.role,
+          rarity: c.rarity,
+          trait: c.trait,
+          ovr: c.ovr,
+          level: c.level,
+          xp: c.xp,
+          stats: c.stats,
+          equipped_slot: null,
+          in_market: false,
+          source: c.source,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return {
+        ok: true,
+        wallet: memWalletView(w),
+        openedCards: rolled.cards,
+        triggeredPity: rolled.triggeredPity,
+        cards: memOwnerCards(deviceToken),
+      };
+    },
+    async equipPlayerCard({ deviceToken, cardId, slot }) {
+      ensureMemWallet(deviceToken);
+      const target = cards.get(cardId);
+      if (!target || target.owner_token !== deviceToken) {
+        return { ok: false, error: 'Card not found' };
+      }
+      if (target.in_market) {
+        return { ok: false, error: 'Cannot equip a card listed on market' };
+      }
+      const cleanSlot = slot ? String(slot) : null;
+      if (cleanSlot && !['driver1', 'driver2', 'engineer', 'pit_chief'].includes(cleanSlot)) {
+        return { ok: false, error: 'Invalid slot' };
+      }
+      if (!isRoleValidForSlot(target.role, cleanSlot)) {
+        return { ok: false, error: 'Card role does not match this slot' };
+      }
+      if (cleanSlot) {
+        for (const c of cards.values()) {
+          if (c.owner_token === deviceToken && c.equipped_slot === cleanSlot) {
+            c.equipped_slot = null;
+          }
+        }
+      }
+      target.equipped_slot = cleanSlot;
+      target.updated_at = new Date().toISOString();
+      return { ok: true, cards: memOwnerCards(deviceToken) };
+    },
+    async awardEquippedCardsRaceXp({ deviceToken, bestPos, raceCoinsDelta = 0 }) {
+      const w = ensureMemWallet(deviceToken);
+      const pos = Math.max(1, Math.min(20, Math.round(Number(bestPos) || 10)));
+      const xpGain = Math.max(35, Math.min(90, 95 - pos * 3));
+      const coinAdd = Math.max(0, Math.min(1500, Math.round(Number(raceCoinsDelta) || 0)));
+      if (coinAdd > 0) w.coins += coinAdd;
+      const levelUps = [];
+      for (const c of cards.values()) {
+        if (c.owner_token === deviceToken && c.equipped_slot) {
+          const next = applyCardXp(
+            {
+              templateId: c.template_id,
+              role: c.role,
+              trait: c.trait,
+              level: c.level,
+              xp: c.xp,
+              ovr: c.ovr,
+            },
+            xpGain
+          );
+          c.level = next.level;
+          c.xp = next.xp;
+          c.ovr = next.ovr;
+          c.stats = next.stats;
+          c.updated_at = new Date().toISOString();
+          if (next.leveledUp) {
+            levelUps.push({ cardId: c.card_id, name: c.name, level: next.level, ovr: next.ovr });
+          }
+        }
+      }
+      return {
+        ok: true,
+        wallet: memWalletView(w),
+        cards: memOwnerCards(deviceToken),
+        xpGained: xpGain,
+        levelUps,
+      };
+    },
+    async listMarketListings({ deviceToken, role = '', rarity = '', minOvr = 0, maxPrice = 0, tab = 'browse' }) {
+      settleAndSeedMemMarket();
+      let arr = Array.from(listings.values()).filter((l) => l.status === 'active');
+      if (tab === 'mine') {
+        arr = arr.filter((l) => l.seller_token === deviceToken);
+      } else if (tab === 'bids') {
+        arr = arr.filter((l) => l.highest_bidder_token === deviceToken);
+      } else {
+        if (role) arr = arr.filter((l) => l.card_snapshot.role === role);
+        if (rarity) arr = arr.filter((l) => l.card_snapshot.rarity === rarity);
+        if (minOvr > 0) arr = arr.filter((l) => Number(l.card_snapshot.ovr) >= minOvr);
+        if (maxPrice > 0) arr = arr.filter((l) => Number(l.buy_now_price) <= maxPrice);
+      }
+      arr.sort((a, b) => new Date(a.expires_at).getTime() - new Date(b.expires_at).getTime());
+      const w = ensureMemWallet(deviceToken);
+      return {
+        ok: true,
+        listings: arr.slice(0, 60).map((r) => serializeListingRow(r, deviceToken)),
+        wallet: memWalletView(w),
+      };
+    },
+    async createMarketListing({ deviceToken, sellerName, cardId, startPrice, buyNowPrice, durationHours = 6 }) {
+      ensureMemWallet(deviceToken);
+      const card = cards.get(cardId);
+      if (!card || card.owner_token !== deviceToken) return { ok: false, error: 'Card not found' };
+      if (card.in_market) return { ok: false, error: 'Card already listed' };
+      if (card.equipped_slot) return { ok: false, error: 'Unequip card before selling' };
+      const band = getPriceBand(card.rarity, card.ovr, card.level);
+      const sPrice = Math.round(Number(startPrice));
+      const bPrice = Math.round(Number(buyNowPrice));
+      if (!Number.isFinite(sPrice) || sPrice < band.minPrice || sPrice > band.maxPrice) {
+        return { ok: false, error: `Start price must be ${band.minPrice}–${band.maxPrice} Coins` };
+      }
+      if (!Number.isFinite(bPrice) || bPrice < sPrice || bPrice > band.maxPrice) {
+        return { ok: false, error: `Buy Now must be ${sPrice}–${band.maxPrice} Coins` };
+      }
+      const durH = [1, 6, 12, 24].includes(Number(durationHours)) ? Number(durationHours) : 6;
+      card.in_market = true;
+      card.updated_at = new Date().toISOString();
+      const listingId = `lst_${crypto.randomBytes(6).toString('hex')}`;
+      const row = {
+        listing_id: listingId,
+        card_id: card.card_id,
+        card_snapshot: serializeCardRow(card),
+        seller_token: deviceToken,
+        seller_name: sellerName || 'GT Racing',
+        is_ai_scout: false,
+        start_price: sPrice,
+        buy_now_price: bPrice,
+        current_bid: null,
+        highest_bidder_token: null,
+        highest_bidder_name: null,
+        bid_count: 0,
+        status: 'active',
+        expires_at: new Date(Date.now() + durH * 3600_000).toISOString(),
+        created_at: new Date().toISOString(),
+        settled_at: null,
+      };
+      listings.set(listingId, row);
+      return { ok: true, listing: serializeListingRow(row, deviceToken), cards: memOwnerCards(deviceToken) };
+    },
+    async cancelMarketListing({ deviceToken, listingId }) {
+      const l = listings.get(listingId);
+      if (!l || l.status !== 'active') return { ok: false, error: 'Listing not found' };
+      if (l.seller_token !== deviceToken) return { ok: false, error: 'Not your listing' };
+      if (l.highest_bidder_token) return { ok: false, error: 'Cannot cancel listing with active bids' };
+      l.status = 'cancelled';
+      l.settled_at = new Date().toISOString();
+      const c = cards.get(l.card_id);
+      if (c) {
+        c.in_market = false;
+        c.updated_at = new Date().toISOString();
+      }
+      return { ok: true, cards: memOwnerCards(deviceToken) };
+    },
+    async placeMarketBid({ deviceToken, bidderName, listingId, amount }) {
+      settleAndSeedMemMarket();
+      const l = listings.get(listingId);
+      if (!l || l.status !== 'active') return { ok: false, error: 'Listing ended or not found' };
+      if (l.seller_token === deviceToken) return { ok: false, error: 'Cannot bid on your own listing' };
+      const minBid = l.current_bid === null ? l.start_price : l.current_bid + Math.max(20, Math.round(l.start_price * 0.05));
+      const cleanAmt = Math.round(Number(amount));
+      if (!Number.isFinite(cleanAmt) || cleanAmt < minBid) {
+        return { ok: false, error: `Minimum bid is ${minBid} Coins` };
+      }
+      const w = ensureMemWallet(deviceToken);
+      const alreadyHigh = l.highest_bidder_token === deviceToken;
+      const refundPrev = alreadyHigh ? Number(l.current_bid || 0) : 0;
+      if (w.coins + refundPrev < cleanAmt) {
+        return { ok: false, error: 'Insufficient Pit Coins' };
+      }
+      if (l.highest_bidder_token && l.highest_bidder_token !== 'ai_paddock_scout') {
+        const prevW = ensureMemWallet(l.highest_bidder_token);
+        prevW.coins += Number(l.current_bid || 0);
+      }
+      w.coins -= cleanAmt;
+      l.current_bid = cleanAmt;
+      l.highest_bidder_token = deviceToken;
+      l.highest_bidder_name = bidderName || 'GT Racing';
+      l.bid_count = (l.bid_count || 0) + 1;
+      bids.push({ listing_id: listingId, bidder_token: deviceToken, bidder_name: l.highest_bidder_name, amount: cleanAmt, created_at: new Date().toISOString() });
+      return { ok: true, listing: serializeListingRow(l, deviceToken), wallet: memWalletView(w) };
+    },
+    async buyNowMarketListing({ deviceToken, buyerName, listingId }) {
+      settleAndSeedMemMarket();
+      const l = listings.get(listingId);
+      if (!l || l.status !== 'active') return { ok: false, error: 'Listing already sold or expired' };
+      if (l.seller_token === deviceToken) return { ok: false, error: 'Cannot buy your own listing' };
+      const w = ensureMemWallet(deviceToken);
+      const price = Number(l.buy_now_price);
+      const refundSelf = l.highest_bidder_token === deviceToken ? Number(l.current_bid || 0) : 0;
+      if (w.coins + refundSelf < price) return { ok: false, error: 'Insufficient Pit Coins' };
+      if (l.highest_bidder_token && l.highest_bidder_token !== 'ai_paddock_scout') {
+        const prevW = ensureMemWallet(l.highest_bidder_token);
+        prevW.coins += Number(l.current_bid || 0);
+      }
+      w.coins -= price;
+      l.status = 'sold';
+      l.settled_at = new Date().toISOString();
+      l.highest_bidder_token = deviceToken;
+      l.highest_bidder_name = buyerName || 'GT Racing';
+      let boughtCard;
+      if (l.is_ai_scout) {
+        const snap = l.card_snapshot;
+        const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
+        const row = {
+          card_id: newId,
+          owner_token: deviceToken,
+          template_id: snap.templateId,
+          name: snap.name,
+          country_flag: snap.countryFlag,
+          role: snap.role,
+          rarity: snap.rarity,
+          trait: snap.trait,
+          ovr: snap.ovr,
+          level: snap.level,
+          xp: snap.xp || 0,
+          stats: snap.stats,
+          equipped_slot: null,
+          in_market: false,
+          source: 'market',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        cards.set(newId, row);
+        boughtCard = serializeCardRow(row);
+      } else {
+        const sellerW = ensureMemWallet(l.seller_token);
+        sellerW.coins += Math.round(price * (1 - MARKET_TAX_PCT / 100));
+        const c = cards.get(l.card_id);
+        if (c) {
+          c.owner_token = deviceToken;
+          c.equipped_slot = null;
+          c.in_market = false;
+          c.updated_at = new Date().toISOString();
+          boughtCard = serializeCardRow(c);
+        }
+      }
+      return {
+        ok: true,
+        wallet: memWalletView(w),
+        card: boughtCard,
+        cards: memOwnerCards(deviceToken),
+      };
+    },
+    async registerPushToken({ deviceToken, pushToken, platform = 'unknown', locale = 'en' }) {
+      pushTokens.set(deviceToken, {
+        device_token: deviceToken,
+        push_token: pushToken,
+        platform,
+        locale,
+        updated_at: new Date().toISOString(),
+      });
+      return { ok: true };
+    },
+    async getPushTokensSummary() {
+      const all = Array.from(pushTokens.values());
+      return { count: all.length, tokens: all.map((r) => ({ pushToken: r.push_token, platform: r.platform, locale: r.locale })) };
     },
   };
 }
@@ -1399,6 +1980,553 @@ export function createPostgresDb(connectionString) {
         totalPlayers,
         playerEntry,
         percentile,
+      };
+    },
+    async getOrInitWalletAndCards({ deviceToken, localCoinsHint = 900 }) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const wRes = await client.query('SELECT * FROM fgtm_wallets WHERE device_token = $1 FOR UPDATE', [deviceToken]);
+        let walletRow = wRes.rows[0];
+        if (!walletRow) {
+          const startCoins = Math.min(5000, Math.max(900, Math.round(Number(localCoinsHint) || 900)));
+          const ins = await client.query(
+            `INSERT INTO fgtm_wallets (device_token, coins) VALUES ($1, $2) RETURNING *`,
+            [deviceToken, startCoins]
+          );
+          walletRow = ins.rows[0];
+          for (const c of generateStarterCards()) {
+            await client.query(
+              `INSERT INTO fgtm_player_cards
+                 (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,FALSE,$14)`,
+              [c.cardId, deviceToken, c.templateId, c.name, c.countryFlag, c.role, c.rarity, c.trait, c.ovr, c.level, c.xp, JSON.stringify(c.stats), c.equippedSlot, c.source]
+            );
+          }
+        }
+        await client.query('COMMIT');
+        const cRes = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return {
+          wallet: {
+            coins: Number(walletRow.coins),
+            pityCounter: Number(walletRow.pity_counter),
+            freePackLastDay: walletRow.free_pack_last_day || '',
+          },
+          cards: cRes.rows.map(serializeCardRow),
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async creditWalletCoins({ deviceToken, delta }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const clean = Math.max(0, Math.min(5000, Math.round(Number(delta) || 0)));
+      const res = await pool.query(
+        `UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1 RETURNING *`,
+        [deviceToken, clean]
+      );
+      const w = res.rows[0];
+      return {
+        wallet: { coins: Number(w.coins), pityCounter: Number(w.pity_counter), freePackLastDay: w.free_pack_last_day || '' },
+      };
+    },
+    async openCardPack({ deviceToken, packId, dayKey }) {
+      const pack = getPackDef(packId);
+      if (!pack) return { ok: false, error: 'Unknown pack' };
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const wRes = await client.query('SELECT * FROM fgtm_wallets WHERE device_token = $1 FOR UPDATE', [deviceToken]);
+        const w = wRes.rows[0];
+        let nextCoins = Number(w.coins);
+        let nextFreeDay = w.free_pack_last_day;
+        if (pack.dailyFree) {
+          if (w.free_pack_last_day === dayKey) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: 'Daily free pack already claimed today' };
+          }
+          nextFreeDay = dayKey;
+        } else {
+          if (nextCoins < pack.priceCoins) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: 'Insufficient Pit Coins' };
+          }
+          nextCoins -= pack.priceCoins;
+        }
+        const rolled = rollPackCards(packId, Number(w.pity_counter));
+        await client.query(
+          `UPDATE fgtm_wallets SET coins = $2, pity_counter = $3, free_pack_last_day = $4, updated_at = NOW() WHERE device_token = $1`,
+          [deviceToken, nextCoins, rolled.nextPity, nextFreeDay]
+        );
+        for (const c of rolled.cards) {
+          await client.query(
+            `INSERT INTO fgtm_player_cards
+               (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,$13)`,
+            [c.cardId, deviceToken, c.templateId, c.name, c.countryFlag, c.role, c.rarity, c.trait, c.ovr, c.level, c.xp, JSON.stringify(c.stats), c.source]
+          );
+        }
+        await client.query('COMMIT');
+        const cRes = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return {
+          ok: true,
+          wallet: { coins: nextCoins, pityCounter: rolled.nextPity, freePackLastDay: nextFreeDay || '' },
+          openedCards: rolled.cards,
+          triggeredPity: rolled.triggeredPity,
+          cards: cRes.rows.map(serializeCardRow),
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async equipPlayerCard({ deviceToken, cardId, slot }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const tRes = await client.query(
+          'SELECT * FROM fgtm_player_cards WHERE card_id = $1 AND owner_token = $2 FOR UPDATE',
+          [cardId, deviceToken]
+        );
+        const target = tRes.rows[0];
+        if (!target) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Card not found' };
+        }
+        if (target.in_market) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Cannot equip a card listed on market' };
+        }
+        const cleanSlot = slot ? String(slot) : null;
+        if (cleanSlot && !['driver1', 'driver2', 'engineer', 'pit_chief'].includes(cleanSlot)) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Invalid slot' };
+        }
+        if (!isRoleValidForSlot(target.role, cleanSlot)) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Card role does not match this slot' };
+        }
+        if (cleanSlot) {
+          await client.query(
+            'UPDATE fgtm_player_cards SET equipped_slot = NULL WHERE owner_token = $1 AND equipped_slot = $2',
+            [deviceToken, cleanSlot]
+          );
+        }
+        await client.query(
+          'UPDATE fgtm_player_cards SET equipped_slot = $2, updated_at = NOW() WHERE card_id = $1',
+          [cardId, cleanSlot]
+        );
+        await client.query('COMMIT');
+        const cRes = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return { ok: true, cards: cRes.rows.map(serializeCardRow) };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async awardEquippedCardsRaceXp({ deviceToken, bestPos, raceCoinsDelta = 0 }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const pos = Math.max(1, Math.min(20, Math.round(Number(bestPos) || 10)));
+      const xpGain = Math.max(35, Math.min(90, 95 - pos * 3));
+      const coinAdd = Math.max(0, Math.min(1500, Math.round(Number(raceCoinsDelta) || 0)));
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const wRes = await client.query(
+          `UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1 RETURNING *`,
+          [deviceToken, coinAdd]
+        );
+        const eqRes = await client.query(
+          'SELECT * FROM fgtm_player_cards WHERE owner_token = $1 AND equipped_slot IS NOT NULL FOR UPDATE',
+          [deviceToken]
+        );
+        const levelUps = [];
+        for (const c of eqRes.rows) {
+          const next = applyCardXp(
+            { templateId: c.template_id, role: c.role, trait: c.trait, level: c.level, xp: c.xp, ovr: c.ovr },
+            xpGain
+          );
+          await client.query(
+            `UPDATE fgtm_player_cards SET level = $2, xp = $3, ovr = $4, stats = $5::jsonb, updated_at = NOW() WHERE card_id = $1`,
+            [c.card_id, next.level, next.xp, next.ovr, JSON.stringify(next.stats)]
+          );
+          if (next.leveledUp) {
+            levelUps.push({ cardId: c.card_id, name: c.name, level: next.level, ovr: next.ovr });
+          }
+        }
+        await client.query('COMMIT');
+        const w = wRes.rows[0];
+        const cRes = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return {
+          ok: true,
+          wallet: { coins: Number(w.coins), pityCounter: Number(w.pity_counter), freePackLastDay: w.free_pack_last_day || '' },
+          cards: cRes.rows.map(serializeCardRow),
+          xpGained: xpGain,
+          levelUps,
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async _settleAndSeedPgMarket() {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        // AI Scout bid on fair unbid player listings expiring within 15 min
+        const soonRes = await client.query(
+          `SELECT * FROM fgtm_market_listings
+           WHERE status = 'active' AND is_ai_scout = FALSE AND highest_bidder_token IS NULL
+             AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '15 minutes'
+           FOR UPDATE`
+        );
+        for (const l of soonRes.rows) {
+          const snap = l.card_snapshot;
+          const band = getPriceBand(snap.rarity, snap.ovr, snap.level);
+          if (Number(l.start_price) <= Math.round(band.suggestedPrice * 1.15)) {
+            await client.query(
+              `UPDATE fgtm_market_listings
+               SET current_bid = start_price, highest_bidder_token = 'ai_paddock_scout',
+                   highest_bidder_name = 'AI Paddock Scout', bid_count = bid_count + 1
+               WHERE listing_id = $1`,
+              [l.listing_id]
+            );
+          }
+        }
+        // Settle expired listings
+        const expRes = await client.query(
+          `SELECT * FROM fgtm_market_listings WHERE status = 'active' AND expires_at <= NOW() FOR UPDATE`
+        );
+        for (const l of expRes.rows) {
+          if (l.highest_bidder_token) {
+            await client.query(
+              `UPDATE fgtm_market_listings SET status = 'sold', settled_at = NOW() WHERE listing_id = $1`,
+              [l.listing_id]
+            );
+            if (!l.is_ai_scout) {
+              const payout = Math.round(Number(l.current_bid) * (1 - MARKET_TAX_PCT / 100));
+              await client.query(
+                `UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1`,
+                [l.seller_token, payout]
+              );
+              await client.query(
+                `UPDATE fgtm_player_cards SET owner_token = $2, equipped_slot = NULL, in_market = FALSE, updated_at = NOW() WHERE card_id = $1`,
+                [l.card_id, l.highest_bidder_token]
+              );
+            } else {
+              const snap = l.card_snapshot;
+              const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
+              await client.query(
+                `INSERT INTO fgtm_player_cards
+                   (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market')`,
+                [newId, l.highest_bidder_token, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats)]
+              );
+            }
+          } else {
+            await client.query(
+              `UPDATE fgtm_market_listings SET status = 'expired', settled_at = NOW() WHERE listing_id = $1`,
+              [l.listing_id]
+            );
+            if (!l.is_ai_scout) {
+              await client.query(
+                `UPDATE fgtm_player_cards SET in_market = FALSE, updated_at = NOW() WHERE card_id = $1`,
+                [l.card_id]
+              );
+            }
+          }
+        }
+        // Maintain 12 active AI Scout listings
+        const aiCntRes = await client.query(
+          `SELECT COUNT(*)::int AS cnt FROM fgtm_market_listings WHERE status = 'active' AND is_ai_scout = TRUE`
+        );
+        const need = Math.max(0, 12 - (aiCntRes.rows[0]?.cnt ?? 0));
+        for (let i = 0; i < need; i++) {
+          const seed = Math.floor(Math.random() * 1000) + i * 7;
+          const sc = generateAiScoutCard(seed);
+          const band = getPriceBand(sc.rarity, sc.ovr, sc.level);
+          const listingId = `lst_ai_${crypto.randomBytes(5).toString('hex')}`;
+          const startPrice = Math.max(band.minPrice, Math.round((band.suggestedPrice * 0.85) / 10) * 10);
+          const buyNowPrice = Math.min(band.maxPrice, Math.max(startPrice + 100, Math.round((band.suggestedPrice * 1.25) / 10) * 10));
+          const durH = (i % 10) + 2;
+          await client.query(
+            `INSERT INTO fgtm_market_listings
+               (listing_id, card_id, card_snapshot, seller_token, seller_name, is_ai_scout, start_price, buy_now_price, status, expires_at)
+             VALUES ($1,$2,$3::jsonb,'ai_paddock_scout','Paddock Scout',TRUE,$4,$5,'active',NOW() + ($6 || ' hours')::interval)`,
+            [listingId, sc.cardId, JSON.stringify(sc), startPrice, buyNowPrice, String(durH)]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async listMarketListings({ deviceToken, role = '', rarity = '', minOvr = 0, maxPrice = 0, tab = 'browse' }) {
+      await this._settleAndSeedPgMarket();
+      const { wallet } = await this.getOrInitWalletAndCards({ deviceToken });
+      const res = await pool.query(
+        `SELECT * FROM fgtm_market_listings WHERE status = 'active' ORDER BY expires_at ASC LIMIT 200`
+      );
+      let arr = res.rows;
+      if (tab === 'mine') arr = arr.filter((l) => l.seller_token === deviceToken);
+      else if (tab === 'bids') arr = arr.filter((l) => l.highest_bidder_token === deviceToken);
+      else {
+        if (role) arr = arr.filter((l) => l.card_snapshot.role === role);
+        if (rarity) arr = arr.filter((l) => l.card_snapshot.rarity === rarity);
+        if (minOvr > 0) arr = arr.filter((l) => Number(l.card_snapshot.ovr) >= minOvr);
+        if (maxPrice > 0) arr = arr.filter((l) => Number(l.buy_now_price) <= maxPrice);
+      }
+      return { ok: true, listings: arr.slice(0, 60).map((r) => serializeListingRow(r, deviceToken)), wallet };
+    },
+    async createMarketListing({ deviceToken, sellerName, cardId, startPrice, buyNowPrice, durationHours = 6 }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const cRes = await client.query(
+          'SELECT * FROM fgtm_player_cards WHERE card_id = $1 AND owner_token = $2 FOR UPDATE',
+          [cardId, deviceToken]
+        );
+        const card = cRes.rows[0];
+        if (!card) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Card not found' };
+        }
+        if (card.in_market) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Card already listed' };
+        }
+        if (card.equipped_slot) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Unequip card before selling' };
+        }
+        const band = getPriceBand(card.rarity, Number(card.ovr), Number(card.level));
+        const sPrice = Math.round(Number(startPrice));
+        const bPrice = Math.round(Number(buyNowPrice));
+        if (!Number.isFinite(sPrice) || sPrice < band.minPrice || sPrice > band.maxPrice) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: `Start price must be ${band.minPrice}–${band.maxPrice} Coins` };
+        }
+        if (!Number.isFinite(bPrice) || bPrice < sPrice || bPrice > band.maxPrice) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: `Buy Now must be ${sPrice}–${band.maxPrice} Coins` };
+        }
+        const durH = [1, 6, 12, 24].includes(Number(durationHours)) ? Number(durationHours) : 6;
+        await client.query('UPDATE fgtm_player_cards SET in_market = TRUE, updated_at = NOW() WHERE card_id = $1', [cardId]);
+        const listingId = `lst_${crypto.randomBytes(6).toString('hex')}`;
+        const snap = serializeCardRow({ ...card, in_market: true });
+        const ins = await client.query(
+          `INSERT INTO fgtm_market_listings
+             (listing_id, card_id, card_snapshot, seller_token, seller_name, is_ai_scout, start_price, buy_now_price, status, expires_at)
+           VALUES ($1,$2,$3::jsonb,$4,$5,FALSE,$6,$7,'active',NOW() + ($8 || ' hours')::interval)
+           RETURNING *`,
+          [listingId, cardId, JSON.stringify(snap), deviceToken, sellerName || 'GT Racing', sPrice, bPrice, String(durH)]
+        );
+        await client.query('COMMIT');
+        const allCards = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return { ok: true, listing: serializeListingRow(ins.rows[0], deviceToken), cards: allCards.rows.map(serializeCardRow) };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async cancelMarketListing({ deviceToken, listingId }) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const lRes = await client.query('SELECT * FROM fgtm_market_listings WHERE listing_id = $1 FOR UPDATE', [listingId]);
+        const l = lRes.rows[0];
+        if (!l || l.status !== 'active') {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Listing not found' };
+        }
+        if (l.seller_token !== deviceToken) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Not your listing' };
+        }
+        if (l.highest_bidder_token) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Cannot cancel listing with active bids' };
+        }
+        await client.query(`UPDATE fgtm_market_listings SET status = 'cancelled', settled_at = NOW() WHERE listing_id = $1`, [listingId]);
+        await client.query('UPDATE fgtm_player_cards SET in_market = FALSE, updated_at = NOW() WHERE card_id = $1', [l.card_id]);
+        await client.query('COMMIT');
+        const allCards = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return { ok: true, cards: allCards.rows.map(serializeCardRow) };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async placeMarketBid({ deviceToken, bidderName, listingId, amount }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const lRes = await client.query('SELECT * FROM fgtm_market_listings WHERE listing_id = $1 FOR UPDATE', [listingId]);
+        const l = lRes.rows[0];
+        if (!l || l.status !== 'active' || new Date(l.expires_at).getTime() <= Date.now()) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Listing ended or not found' };
+        }
+        if (l.seller_token === deviceToken) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Cannot bid on your own listing' };
+        }
+        const startP = Number(l.start_price);
+        const curB = l.current_bid === null ? null : Number(l.current_bid);
+        const minBid = curB === null ? startP : curB + Math.max(20, Math.round(startP * 0.05));
+        const cleanAmt = Math.round(Number(amount));
+        if (!Number.isFinite(cleanAmt) || cleanAmt < minBid) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: `Minimum bid is ${minBid} Coins` };
+        }
+        const wRes = await client.query('SELECT * FROM fgtm_wallets WHERE device_token = $1 FOR UPDATE', [deviceToken]);
+        const w = wRes.rows[0];
+        const refundSelf = l.highest_bidder_token === deviceToken ? (curB ?? 0) : 0;
+        if (Number(w.coins) + refundSelf < cleanAmt) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Insufficient Pit Coins' };
+        }
+        if (l.highest_bidder_token && l.highest_bidder_token !== 'ai_paddock_scout') {
+          await client.query('UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1', [l.highest_bidder_token, curB ?? 0]);
+        }
+        const nwRes = await client.query(
+          'UPDATE fgtm_wallets SET coins = coins - $2, updated_at = NOW() WHERE device_token = $1 RETURNING *',
+          [deviceToken, cleanAmt]
+        );
+        const updL = await client.query(
+          `UPDATE fgtm_market_listings
+           SET current_bid = $2, highest_bidder_token = $3, highest_bidder_name = $4, bid_count = bid_count + 1
+           WHERE listing_id = $1 RETURNING *`,
+          [listingId, cleanAmt, deviceToken, bidderName || 'GT Racing']
+        );
+        await client.query(
+          `INSERT INTO fgtm_market_bids (listing_id, bidder_token, bidder_name, amount) VALUES ($1,$2,$3,$4)`,
+          [listingId, deviceToken, bidderName || 'GT Racing', cleanAmt]
+        );
+        await client.query('COMMIT');
+        const nw = nwRes.rows[0];
+        return {
+          ok: true,
+          listing: serializeListingRow(updL.rows[0], deviceToken),
+          wallet: { coins: Number(nw.coins), pityCounter: Number(nw.pity_counter), freePackLastDay: nw.free_pack_last_day || '' },
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async buyNowMarketListing({ deviceToken, buyerName, listingId }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const lRes = await client.query('SELECT * FROM fgtm_market_listings WHERE listing_id = $1 FOR UPDATE', [listingId]);
+        const l = lRes.rows[0];
+        if (!l || l.status !== 'active' || new Date(l.expires_at).getTime() <= Date.now()) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Listing already sold or expired' };
+        }
+        if (l.seller_token === deviceToken) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Cannot buy your own listing' };
+        }
+        const price = Number(l.buy_now_price);
+        const curB = l.current_bid === null ? 0 : Number(l.current_bid);
+        const wRes = await client.query('SELECT * FROM fgtm_wallets WHERE device_token = $1 FOR UPDATE', [deviceToken]);
+        const w = wRes.rows[0];
+        const refundSelf = l.highest_bidder_token === deviceToken ? curB : 0;
+        if (Number(w.coins) + refundSelf < price) {
+          await client.query('ROLLBACK');
+          return { ok: false, error: 'Insufficient Pit Coins' };
+        }
+        if (l.highest_bidder_token && l.highest_bidder_token !== 'ai_paddock_scout') {
+          await client.query('UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1', [l.highest_bidder_token, curB]);
+        }
+        const nwRes = await client.query(
+          'UPDATE fgtm_wallets SET coins = coins - $2, updated_at = NOW() WHERE device_token = $1 RETURNING *',
+          [deviceToken, price]
+        );
+        await client.query(
+          `UPDATE fgtm_market_listings SET status = 'sold', settled_at = NOW(), highest_bidder_token = $2, highest_bidder_name = $3 WHERE listing_id = $1`,
+          [listingId, deviceToken, buyerName || 'GT Racing']
+        );
+        let boughtCard;
+        if (l.is_ai_scout) {
+          const snap = l.card_snapshot;
+          const newId = `card_${crypto.randomBytes(6).toString('hex')}`;
+          const ins = await client.query(
+            `INSERT INTO fgtm_player_cards
+               (card_id, owner_token, template_id, name, country_flag, role, rarity, trait, ovr, level, xp, stats, equipped_slot, in_market, source)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NULL,FALSE,'market')
+             RETURNING *`,
+            [newId, deviceToken, snap.templateId, snap.name, snap.countryFlag, snap.role, snap.rarity, snap.trait, snap.ovr, snap.level, snap.xp || 0, JSON.stringify(snap.stats)]
+          );
+          boughtCard = serializeCardRow(ins.rows[0]);
+        } else {
+          const payout = Math.round(price * (1 - MARKET_TAX_PCT / 100));
+          await client.query(
+            'UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1',
+            [l.seller_token, payout]
+          );
+          const updC = await client.query(
+            'UPDATE fgtm_player_cards SET owner_token = $2, equipped_slot = NULL, in_market = FALSE, updated_at = NOW() WHERE card_id = $1 RETURNING *',
+            [l.card_id, deviceToken]
+          );
+          boughtCard = updC.rows[0] ? serializeCardRow(updC.rows[0]) : undefined;
+        }
+        await client.query('COMMIT');
+        const nw = nwRes.rows[0];
+        const allCards = await pool.query('SELECT * FROM fgtm_player_cards WHERE owner_token = $1 ORDER BY ovr DESC', [deviceToken]);
+        return {
+          ok: true,
+          wallet: { coins: Number(nw.coins), pityCounter: Number(nw.pity_counter), freePackLastDay: nw.free_pack_last_day || '' },
+          card: boughtCard,
+          cards: allCards.rows.map(serializeCardRow),
+        };
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async registerPushToken({ deviceToken, pushToken, platform = 'unknown', locale = 'en' }) {
+      await pool.query(
+        `INSERT INTO fgtm_push_tokens (device_token, push_token, platform, locale, updated_at)
+         VALUES ($1,$2,$3,$4,NOW())
+         ON CONFLICT (device_token) DO UPDATE
+           SET push_token = EXCLUDED.push_token, platform = EXCLUDED.platform, locale = EXCLUDED.locale, updated_at = NOW()`,
+        [deviceToken, pushToken, platform, locale]
+      );
+      return { ok: true };
+    },
+    async getPushTokensSummary() {
+      const res = await pool.query('SELECT push_token, platform, locale FROM fgtm_push_tokens');
+      return {
+        count: res.rows.length,
+        tokens: res.rows.map((r) => ({ pushToken: r.push_token, platform: r.platform, locale: r.locale })),
       };
     },
   };

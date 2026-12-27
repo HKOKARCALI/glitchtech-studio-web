@@ -75,6 +75,43 @@
         <h2><span>Global Weekly Leaderboard</span><span id="lbCount" class="pill-stat">0 players</span></h2>
         <div id="lbBox">Loading...</div>
       </div>
+
+      <div class="panel" style="grid-column: 1 / -1;">
+        <h2><span>📢 LiveOps News Popups &amp; Push Broadcast</span><span id="pushCount" class="pill-stat">0 push devices</span></h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
+          <div>
+            <div style="font-size:11px;font-weight:800;color:#94a3b8;margin-bottom:6px;">PUBLISH IN-GAME NEWS POPUP</div>
+            <div style="display:grid;gap:6px;">
+              <input id="annTitleEn" class="key-input" style="width:100%;" placeholder="Title (EN)" />
+              <input id="annTitleTr" class="key-input" style="width:100%;" placeholder="Başlık (TR)" />
+              <textarea id="annBodyEn" class="key-input" style="width:100%;height:58px;" placeholder="Message (EN)"></textarea>
+              <textarea id="annBodyTr" class="key-input" style="width:100%;height:58px;" placeholder="Mesaj (TR)"></textarea>
+              <div style="display:flex;gap:8px;">
+                <select id="annCta" class="key-input" style="flex:1;">
+                  <option value="cards">CTA: Cards &amp; Packs</option>
+                  <option value="market">CTA: Transfer Market</option>
+                  <option value="global">CTA: Global Leaderboard</option>
+                  <option value="league">CTA: Weekly League</option>
+                  <option value="crisis">CTA: Weekly Crisis GP</option>
+                  <option value="pass">CTA: Paddock Pass</option>
+                  <option value="none">CTA: Dismiss Only</option>
+                </select>
+                <button class="btn-adm btn-gold" onclick="publishAnnouncement()">PUBLISH POPUP</button>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:800;color:#94a3b8;margin-bottom:6px;">ACTIVE IN-GAME POPUPS</div>
+            <div id="annListBox">Loading...</div>
+            <div style="border-top:1px solid rgba(148,163,184,0.2);margin-top:12px;padding-top:10px;display:grid;gap:6px;">
+              <div style="font-size:11px;font-weight:800;color:#38bdf8;">REMOTE PUSH BROADCAST</div>
+              <input id="pushTitle" class="key-input" style="width:100%;" placeholder="Push Title (e.g. New Gold Pack Live!)" />
+              <input id="pushBody" class="key-input" style="width:100%;" placeholder="Push Body..." />
+              <button class="btn-adm btn-slate" onclick="sendPushBroadcast()">SEND PUSH BROADCAST</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -108,6 +145,24 @@
           <span class="pill-stat">WEEK: ${esc(cfg.weekKey)}</span>
           <span class="pill-stat">DAY: ${esc(cfg.dayKey)}</span>
         `;
+        const pushEl = document.getElementById('pushCount');
+        if (pushEl) pushEl.textContent = `${health.pushDevices || 0} push devices`;
+        const annBox = document.getElementById('annListBox');
+        if (annBox) {
+          const anns = cfg.announcements || [];
+          annBox.innerHTML = anns.length
+            ? anns.map((a) => `
+              <div class="card-item">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="font-size:12px;color:#fde047;">${esc(a.titleEn)}</strong>
+                  <button class="btn-adm btn-slate" style="padding:3px 8px;font-size:10px;" onclick="deleteAnnouncement('${esc(a.id)}')">DEL</button>
+                </div>
+                <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">${esc(a.bodyEn)}</div>
+                <div style="font-size:10px;color:#38bdf8;margin-top:3px;">CTA: ${esc(a.ctaTarget)} • TR: ${esc(a.titleTr)}</div>
+              </div>
+            `).join('')
+            : '<small style="color:#94a3b8;">No active announcements.</small>';
+        }
 
         srcPill(document.getElementById('weeklySrc'), cfg.source?.weekly);
         srcPill(document.getElementById('dailySrc'), cfg.source?.daily);
@@ -221,6 +276,57 @@
       if (!res.ok) { setToast(json.error || 'Approve failed', true); return; }
       setToast(`Proposal #${id} approved and live!`);
       await refreshAll();
+    }
+
+    async function publishAnnouncement() {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const body = {
+        titleEn: document.getElementById('annTitleEn').value.trim(),
+        titleTr: document.getElementById('annTitleTr').value.trim(),
+        bodyEn: document.getElementById('annBodyEn').value.trim(),
+        bodyTr: document.getElementById('annBodyTr').value.trim(),
+        ctaTarget: document.getElementById('annCta').value,
+      };
+      const res = await fetch('/api/fgtm/admin/announcements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Publish failed', true); return; }
+      setToast('In-game popup published live!');
+      await refreshAll();
+    }
+
+    async function deleteAnnouncement(id) {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const res = await fetch(`/api/fgtm/admin/announcements/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-key': key },
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Delete failed', true); return; }
+      setToast('Popup removed.');
+      await refreshAll();
+    }
+
+    async function sendPushBroadcast() {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const res = await fetch('/api/fgtm/admin/push/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify({
+          title: document.getElementById('pushTitle').value.trim(),
+          body: document.getElementById('pushBody').value.trim(),
+          deepLink: document.getElementById('annCta').value,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Broadcast failed', true); return; }
+      setToast(json.note ? `${json.note} (${json.registeredDevices} registered)` : `Sent to ${json.sent}/${json.registeredDevices} devices!`);
     }
 
     refreshAll();

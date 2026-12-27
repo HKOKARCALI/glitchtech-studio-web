@@ -699,6 +699,16 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      if (req.method === 'POST' && pathname === '/api/fgtm/wallet/debit') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
+        if (!checkRateLimit(`wdebit:${deviceToken}`, 40)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const out = await db.debitWalletCoins({ deviceToken, delta: body?.delta });
+        sendJson(res, 200, { ok: true, ...out });
+        return true;
+      }
+
       // ==================== GLOBAL TRANSFER MARKET ====================
       if (req.method === 'GET' && pathname === '/api/fgtm/market/listings') {
         const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');

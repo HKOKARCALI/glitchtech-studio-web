@@ -191,6 +191,23 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     }).then((r) => r.json());
     assert.equal(delRes.deleted, true);
 
+    // Wallet credit + debit sync
+    const wCredit = await fetch(`${baseUrl}/api/fgtm/wallet/credit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_1', delta: 600 }),
+    }).then((r) => r.json());
+    assert.equal(wCredit.ok, true);
+    const coinsAfterCredit = wCredit.wallet.coins;
+
+    const wDebit = await fetch(`${baseUrl}/api/fgtm/wallet/debit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_1', delta: 450 }),
+    }).then((r) => r.json());
+    assert.equal(wDebit.ok, true);
+    assert.equal(wDebit.wallet.coins, coinsAfterCredit - 450);
+
     // Telemetry + Analyst proposal + Approve
     const telRes = await fetch(`${baseUrl}/api/fgtm/telemetry`, {
       method: 'POST',

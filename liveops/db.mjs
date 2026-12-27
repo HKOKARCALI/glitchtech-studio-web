@@ -1110,6 +1110,13 @@ export function createMemoryDb() {
       w.updated_at = new Date().toISOString();
       return { wallet: memWalletView(w) };
     },
+    async debitWalletCoins({ deviceToken, delta }) {
+      const w = ensureMemWallet(deviceToken);
+      const clean = Math.max(0, Math.min(25000, Math.round(Number(delta) || 0)));
+      w.coins = Math.max(0, w.coins - clean);
+      w.updated_at = new Date().toISOString();
+      return { wallet: memWalletView(w) };
+    },
     async openCardPack({ deviceToken, packId, dayKey }) {
       const pack = getPackDef(packId);
       if (!pack) return { ok: false, error: 'Unknown pack' };
@@ -2141,6 +2148,18 @@ export function createPostgresDb(connectionString) {
       const clean = Math.max(0, Math.min(5000, Math.round(Number(delta) || 0)));
       const res = await pool.query(
         `UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1 RETURNING *`,
+        [deviceToken, clean]
+      );
+      const w = res.rows[0];
+      return {
+        wallet: { coins: Number(w.coins), pityCounter: Number(w.pity_counter), freePackLastDay: w.free_pack_last_day || '' },
+      };
+    },
+    async debitWalletCoins({ deviceToken, delta }) {
+      await this.getOrInitWalletAndCards({ deviceToken });
+      const clean = Math.max(0, Math.min(25000, Math.round(Number(delta) || 0)));
+      const res = await pool.query(
+        `UPDATE fgtm_wallets SET coins = GREATEST(0, coins - $2), updated_at = NOW() WHERE device_token = $1 RETURNING *`,
         [deviceToken, clean]
       );
       const w = res.rows[0];

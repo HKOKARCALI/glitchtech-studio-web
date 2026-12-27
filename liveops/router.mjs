@@ -94,7 +94,7 @@ function generateTransferCode() {
 
 export function getTierBadge(percentile) {
   if (percentile === null || percentile === undefined) return 'UNRANKED';
-  if (percentile <= 5) return 'APEX LEGEND';
+  if (percentile <= 5) return 'GT LEGEND';
   if (percentile <= 15) return 'PLATINUM WALL';
   if (percentile <= 40) return 'PODIUM TIER';
   return 'CONTENDER';
@@ -159,8 +159,8 @@ export function createLiveOpsRouter(db) {
           dailyShopShowcase: dailyRow?.payload?.dailyShopShowcase ?? [],
           paddockPassSeason: {
             id: '2026-S01',
-            titleEn: 'APEX WORLD TOUR',
-            titleTr: 'APEX DÜNYA TURU',
+            titleEn: 'GT WORLD TOUR',
+            titleTr: 'GT DÜNYA TURU',
             maxTier: 30,
           },
           ai: getAiProviderStatus(),
@@ -449,7 +449,7 @@ export function createLiveOpsRouter(db) {
           sendJson(res, 400, { ok: false, error: 'Missing or invalid deviceToken' });
           return true;
         }
-        const teamName = sanitizeText(parsedUrl.searchParams.get('teamName') || 'Apex Racing', 24);
+        const teamName = sanitizeText(parsedUrl.searchParams.get('teamName') || 'GT Racing', 24);
         const countryFlag = sanitizeText(parsedUrl.searchParams.get('countryFlag') || '🏁', 12) || '🏁';
         const data = await db.getOrEnrollWeeklyLeague({
           weekKey: getIsoWeekKey(),
@@ -471,7 +471,7 @@ export function createLiveOpsRouter(db) {
         }
         const pointsDelta = Math.max(0, Math.min(40, Math.round(Number(body?.pointsDelta || 0))));
         const bestPos = body?.bestPos ? Math.max(1, Math.min(20, Math.round(Number(body.bestPos)))) : null;
-        const teamName = sanitizeText(body?.teamName || 'Apex Racing', 24);
+        const teamName = sanitizeText(body?.teamName || 'GT Racing', 24);
         const countryFlag = sanitizeText(body?.countryFlag || '🏁', 12) || '🏁';
         const data = await db.addWeeklyLeaguePoints({
           weekKey: getIsoWeekKey(),

@@ -57,7 +57,7 @@ export const WEEKLY_CRISIS_POOL = [
   {
     id: 'crisis_istanbul_rain',
     trackId: 'f1_istanbul',
-    titleEn: 'Bosphorus Wet Apex',
+    titleEn: 'Bosphorus Wet Sprint',
     titleTr: 'İstanbul Islak Apeks',
     taglineEn: 'Changing grip around Turn 8 rewards brave Intermediate timing and smooth pace.',
     taglineTr: '8. virajda değişen tutuş, cesur Intermediate zamanlamasını ödüllendiriyor.',
@@ -120,8 +120,8 @@ export const WEEKLY_CRISIS_POOL = [
   {
     id: 'crisis_apex_gp_lights',
     trackId: 'apex_gp',
-    titleEn: 'Apex Floodlight Showdown',
-    titleTr: 'Apex Projektör Kapışması',
+    titleEn: 'GT Floodlight Showdown',
+    titleTr: 'GT Projektör Kapışması',
     taglineEn: 'Fast stadium layout with surprise clouds — balance ERS attack and tire life.',
     taglineTr: 'Hızlı stadyum pisti ve sürpriz bulutlar — ERS atağı ile lastik ömrünü dengele.',
     modifierEn: 'MIXED GRIP',
@@ -222,8 +222,8 @@ export const PADDOCK_DILEMMA_POOL = [
   },
   {
     id: 'dil_rain_risk',
-    outlet: 'APEX WIRE',
-    handle: '@ApexWire',
+    outlet: 'PADDOCK WIRE',
+    handle: '@PaddockWire',
     promptEn: 'Forecast models split on Sunday rain. Your strategist awaits your weekend briefing direction.',
     promptTr: 'Tahmin modelleri Pazar yağmurunda bölünmüş durumda. Stratejistin hafta sonu yönlendirmesi bekliyor.',
     choices: [

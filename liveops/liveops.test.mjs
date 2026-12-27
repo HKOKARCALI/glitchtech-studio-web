@@ -272,20 +272,27 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(subGuest.room.standings[1].totalPoints, 18);
 
     // Weekly Promotion League
-    const lg = await fetch(`${baseUrl}/api/fgtm/league/me?deviceToken=league_player_111&teamName=Apex%20TR&countryFlag=TR`).then((r) => r.json());
+    const lg = await fetch(`${baseUrl}/api/fgtm/league/me?deviceToken=league_player_111&teamName=GT%20TR&countryFlag=TR`).then((r) => r.json());
     assert.equal(lg.ok, true);
     assert.equal(lg.tier, 0);
     assert.equal(lg.standings.length, 20);
     assert.equal(lg.standings.filter((r) => r.zone === 'promote').length, 5);
     assert.equal(lg.standings.filter((r) => r.zone === 'relegate').length, 5);
 
+    // Renaming via league/me updates standing row immediately
+    const renamed = await fetch(`${baseUrl}/api/fgtm/league/me?deviceToken=league_player_111&teamName=Bosphorus%20GT&countryFlag=%F0%9F%87%B9%F0%9F%87%B7`).then((r) => r.json());
+    assert.equal(renamed.ok, true);
+    const meRow = renamed.standings.find((r) => r.isYou);
+    assert.equal(meRow?.teamName, 'Bosphorus GT');
+    assert.equal(meRow?.countryFlag, '🇹🇷');
+
     const boosted = await fetch(`${baseUrl}/api/fgtm/league/points`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         deviceToken: 'league_player_111',
-        teamName: 'Apex TR',
-        countryFlag: 'TR',
+        teamName: 'Bosphorus GT',
+        countryFlag: '🇹🇷',
         pointsDelta: 30,
         bestPos: 1,
       }),

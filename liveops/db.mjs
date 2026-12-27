@@ -6,7 +6,7 @@ const { Pool } = pg;
 const AI_LEAGUE_TEAMS = [
   ['Scuderia Rosso', '🇮🇹'], ['Papaya Velocity', '🇬🇧'], ['Silver Arrowworks', '🇩🇪'],
   ['Azure Racing', '🇫🇷'], ['Emerald Works', '🇬🇧'], ['Midnight Bulls', '🇦🇹'],
-  ['Nordic Apex', '🇸🇪'], ['Bosphorus GP', '🇹🇷'], ['Sakura Speed', '🇯🇵'],
+  ['Nordic Velocity', '🇸🇪'], ['Bosphorus GP', '🇹🇷'], ['Sakura Speed', '🇯🇵'],
   ['Paulista Motorsport', '🇧🇷'], ['Iberia Track', '🇪🇸'], ['Alpine Crest', '🇨🇭'],
   ['Desert Pulse', '🇦🇪'], ['Maple Racing', '🇨🇦'], ['Southern Cross GP', '🇦🇺'],
   ['Baltic Drift', '🇫🇮'], ['Krakow Engine', '🇵🇱'], ['Seoul Aero', '🇰🇷'],
@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS fgtm_friend_entries (
 CREATE TABLE IF NOT EXISTS fgtm_league_profiles (
   device_token TEXT PRIMARY KEY,
   current_tier INT NOT NULL DEFAULT 0,
-  team_name TEXT NOT NULL DEFAULT 'Apex Racing',
+  team_name TEXT NOT NULL DEFAULT 'GT Racing',
   country_flag TEXT NOT NULL DEFAULT '🏁',
   last_settled_week TEXT,
   pending_settlement JSONB,
@@ -485,7 +485,7 @@ export function createMemoryDb() {
         profile = {
           device_token: deviceToken,
           current_tier: 0,
-          team_name: teamName || 'Apex Racing',
+          team_name: teamName || 'GT Racing',
           country_flag: countryFlag || '🏁',
           last_settled_week: null,
           pending_settlement: null,
@@ -549,6 +549,9 @@ export function createMemoryDb() {
           updated_at: new Date().toISOString(),
         };
         leagueStandings.set(sk, standing);
+      } else {
+        standing.team_name = profile.team_name;
+        standing.country_flag = profile.country_flag;
       }
 
       const realRows = Array.from(leagueStandings.values()).filter(
@@ -947,7 +950,7 @@ export function createPostgresDb(connectionString) {
            SET team_name = COALESCE(NULLIF($2, ''), fgtm_league_profiles.team_name),
                country_flag = COALESCE(NULLIF($3, ''), fgtm_league_profiles.country_flag),
                updated_at = NOW()`,
-        [deviceToken, teamName || 'Apex Racing', countryFlag || '🏁']
+        [deviceToken, teamName || 'GT Racing', countryFlag || '🏁']
       );
       const pRes = await pool.query('SELECT * FROM fgtm_league_profiles WHERE device_token = $1', [deviceToken]);
       const profile = pRes.rows[0];
@@ -1010,6 +1013,15 @@ export function createPostgresDb(connectionString) {
           [weekKey, deviceToken, profile.current_tier, divisionId, profile.team_name, profile.country_flag]
         );
         st = ins.rows[0];
+      } else if (st.team_name !== profile.team_name || st.country_flag !== profile.country_flag) {
+        const upd = await pool.query(
+          `UPDATE fgtm_league_standings
+           SET team_name = $3, country_flag = $4, updated_at = NOW()
+           WHERE week_key = $1 AND device_token = $2
+           RETURNING *`,
+          [weekKey, deviceToken, profile.team_name, profile.country_flag]
+        );
+        st = upd.rows[0] ?? st;
       }
 
       const divPeers = await pool.query(

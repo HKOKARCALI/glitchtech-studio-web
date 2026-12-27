@@ -231,7 +231,7 @@ export function validateLeaderboardSubmission(body) {
   const weekKey = validateWeekKey(body.weekKey);
   if (!weekKey) return { ok: false, error: 'Invalid week key' };
 
-  const teamName = sanitizeText(body.teamName || 'Apex Privateer', 28);
+  const teamName = sanitizeText(body.teamName || 'GT Privateer', 28);
   if (!teamName || hasForbiddenTerm(teamName)) {
     return { ok: false, error: 'Invalid team name' };
   }
@@ -345,8 +345,8 @@ export const LEAGUE_TIERS = Object.freeze([
   {
     tier: 4,
     id: 'apex_legend',
-    nameEn: 'APEX LEGEND',
-    nameTr: 'APEX EFSANESİ',
+    nameEn: 'GT LEGEND',
+    nameTr: 'GT EFSANESİ',
     accentColor: '#c084fc',
     promoteRewardCoins: 1200,
     holdRewardCoins: 650,
@@ -368,7 +368,7 @@ export function validateFriendRoomCreate(body) {
   const mode = body.mode === 'league' ? 'league' : 'duel';
   const title = sanitizeText(body.title || (mode === 'league' ? 'Friend Championship' : 'Pit Wall Duel'), 32);
   if (!title || hasForbiddenTerm(title)) return { ok: false, error: 'Invalid room title' };
-  const hostTeam = sanitizeText(body.hostTeam || 'Apex Host', 24);
+  const hostTeam = sanitizeText(body.hostTeam || 'GT Host', 24);
   if (!hostTeam || hasForbiddenTerm(hostTeam)) return { ok: false, error: 'Invalid host team name' };
   const countryFlag = sanitizeText(body.countryFlag || '🏁', 12) || '🏁';
 
@@ -419,7 +419,7 @@ export function validateFriendScoreSubmit(body) {
   if (!Number.isFinite(roundIndex) || roundIndex < 0 || roundIndex > 4) {
     return { ok: false, error: 'roundIndex out of range (0..4)' };
   }
-  const teamName = sanitizeText(body.teamName || 'Apex Guest', 24);
+  const teamName = sanitizeText(body.teamName || 'GT Guest', 24);
   if (!teamName || hasForbiddenTerm(teamName)) return { ok: false, error: 'Invalid team name' };
   const countryFlag = sanitizeText(body.countryFlag || '🏁', 12) || '🏁';
   const bestPos = Math.round(Number(body.bestPos));

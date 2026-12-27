@@ -295,11 +295,44 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
         countryFlag: '🇹🇷',
         pointsDelta: 30,
         bestPos: 1,
+        bestPitMs: 2100,
       }),
     }).then((r) => r.json());
     assert.equal(boosted.ok, true);
     assert.equal(boosted.playerPoints, 30);
     assert.equal(boosted.racesPlayed, 1);
+    assert.equal(boosted.globalRank, 1);
+    assert.equal(boosted.globalPoints, 30);
+
+    // Universal All-Players Global Leaderboard (0-race enrollment + race updates + rename)
+    const regNew = await fetch(`${baseUrl}/api/fgtm/global/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'newcomer_player_222',
+        teamName: 'Rookie Works',
+        countryFlag: '🇬🇧',
+        leagueTier: 0,
+        seedPoints: 0,
+        seedRaces: 0,
+      }),
+    }).then((r) => r.json());
+    assert.equal(regNew.ok, true);
+    assert.equal(regNew.totalPlayers, 2);
+    assert.equal(regNew.rank, 2);
+
+    const gBoard = await fetch(
+      `${baseUrl}/api/fgtm/global/leaderboard?deviceToken=newcomer_player_222&teamName=Renamed%20Rookie&countryFlag=%F0%9F%87%AC%F0%9F%87%A7`
+    ).then((r) => r.json());
+    assert.equal(gBoard.ok, true);
+    assert.equal(gBoard.totalPlayers, 2);
+    assert.equal(gBoard.top100[0].teamName, 'Bosphorus GT');
+    assert.equal(gBoard.top100[0].wins, 1);
+    assert.equal(gBoard.top100[0].podiums, 1);
+    assert.equal(gBoard.top100[0].bestPitMs, 2100);
+    assert.equal(gBoard.top100[1].teamName, 'Renamed Rookie');
+    assert.equal(gBoard.top100[1].isYou, true);
+    assert.equal(gBoard.playerEntry.rank, 2);
   } finally {
     server.close();
   }

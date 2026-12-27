@@ -3,6 +3,7 @@ import {
   DEFAULT_BALANCE_TUNING,
   checkRateLimit,
   clampBalanceTuning,
+  hasForbiddenTerm,
   sanitizeText,
   validateDeviceToken,
   validateFriendRoomCreate,
@@ -471,6 +472,8 @@ export function createLiveOpsRouter(db) {
         }
         const pointsDelta = Math.max(0, Math.min(40, Math.round(Number(body?.pointsDelta || 0))));
         const bestPos = body?.bestPos ? Math.max(1, Math.min(20, Math.round(Number(body.bestPos)))) : null;
+        const pitRaw = Number(body?.bestPitMs);
+        const bestPitMs = Number.isFinite(pitRaw) && pitRaw >= 1500 && pitRaw <= 20000 ? Math.round(pitRaw) : null;
         const teamName = sanitizeText(body?.teamName || 'GT Racing', 24);
         const countryFlag = sanitizeText(body?.countryFlag || '🏁', 12) || '🏁';
         const data = await db.addWeeklyLeaguePoints({
@@ -481,8 +484,83 @@ export function createLiveOpsRouter(db) {
           countryFlag,
           pointsDelta,
           bestPos,
+          bestPitMs,
         });
         sendJson(res, 200, { ok: true, ...data });
+        return true;
+      }
+
+      // ==================== ALL-PLAYERS GLOBAL LEADERBOARD ====================
+      if (req.method === 'POST' && pathname === '/api/fgtm/global/register') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) {
+          sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' });
+          return true;
+        }
+        if (!checkRateLimit(`globalreg:${deviceToken}`, 30)) {
+          sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' });
+          return true;
+        }
+        const teamName = sanitizeText(body?.teamName || 'GT Racing', 24) || 'GT Racing';
+        if (hasForbiddenTerm(teamName)) {
+          sendJson(res, 400, { ok: false, error: 'Invalid team name' });
+          return true;
+        }
+        const countryFlag = sanitizeText(body?.countryFlag || '🏁', 12) || '🏁';
+        const leagueTier = Math.max(0, Math.min(4, Math.floor(Number(body?.leagueTier || 0))));
+        const seedPoints = Math.max(0, Math.min(250, Math.round(Number(body?.seedPoints || 0))));
+        const seedRaces = Math.max(0, Math.min(25, Math.round(Number(body?.seedRaces || 0))));
+        const pitRaw = Number(body?.bestPitMs);
+        const bestPitMs = Number.isFinite(pitRaw) && pitRaw >= 1500 && pitRaw <= 20000 ? Math.round(pitRaw) : null;
+        const board = await db.registerGlobalPlayer({
+          deviceToken,
+          teamName,
+          countryFlag,
+          leagueTier,
+          seedPoints,
+          seedRaces,
+          bestPitMs,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          rank: board.playerEntry?.rank ?? 1,
+          totalPlayers: board.totalPlayers,
+          percentile: board.percentile,
+          tierBadge: getTierBadge(board.percentile),
+          entry: board.playerEntry,
+        });
+        return true;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/fgtm/global/leaderboard') {
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (deviceToken) {
+          const rawName = parsedUrl.searchParams.get('teamName');
+          const safeName = rawName ? sanitizeText(rawName, 24) : '';
+          const teamName = safeName && !hasForbiddenTerm(safeName) ? safeName : 'GT Racing';
+          const countryFlag = sanitizeText(parsedUrl.searchParams.get('countryFlag') || '🏁', 12) || '🏁';
+          const leagueTier = Math.max(0, Math.min(4, Math.floor(Number(parsedUrl.searchParams.get('leagueTier') || 0))));
+          const seedPoints = Math.max(0, Math.min(250, Math.round(Number(parsedUrl.searchParams.get('seedPoints') || 0))));
+          const seedRaces = Math.max(0, Math.min(25, Math.round(Number(parsedUrl.searchParams.get('seedRaces') || 0))));
+          const pitRaw = Number(parsedUrl.searchParams.get('bestPitMs'));
+          const bestPitMs = Number.isFinite(pitRaw) && pitRaw >= 1500 && pitRaw <= 20000 ? Math.round(pitRaw) : null;
+          await db.registerGlobalPlayer({
+            deviceToken,
+            teamName,
+            countryFlag,
+            leagueTier,
+            seedPoints,
+            seedRaces,
+            bestPitMs,
+          });
+        }
+        const board = await db.getGlobalLeaderboard(deviceToken || null, 100);
+        sendJson(res, 200, {
+          ok: true,
+          ...board,
+          tierBadge: getTierBadge(board.percentile),
+        });
         return true;
       }
 

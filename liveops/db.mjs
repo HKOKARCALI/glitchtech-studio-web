@@ -201,6 +201,21 @@ CREATE TABLE IF NOT EXISTS fgtm_league_standings (
 );
 CREATE INDEX IF NOT EXISTS idx_fgtm_league_div
   ON fgtm_league_standings (week_key, tier, division_id, league_points DESC);
+
+CREATE TABLE IF NOT EXISTS fgtm_global_leaderboard (
+  device_token TEXT PRIMARY KEY,
+  team_name TEXT NOT NULL DEFAULT 'GT Racing',
+  country_flag TEXT NOT NULL DEFAULT '🏁',
+  global_points INT NOT NULL DEFAULT 0,
+  wins INT NOT NULL DEFAULT 0,
+  podiums INT NOT NULL DEFAULT 0,
+  races_played INT NOT NULL DEFAULT 0,
+  best_pit_ms INT,
+  league_tier INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fgtm_global_rank
+  ON fgtm_global_leaderboard (global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC);
 `;
 
 export function createMemoryDb() {
@@ -213,6 +228,22 @@ export function createMemoryDb() {
   const friendEntries = new Map(); // `${roomCode}::${roundIndex}::${deviceToken}` -> row
   const leagueProfiles = new Map();
   const leagueStandings = new Map(); // `${weekKey}::${deviceToken}` -> row
+  const globalLeaderboard = new Map(); // deviceToken -> row
+
+  const sanitizePit = (ms) => {
+    const n = Number(ms);
+    return Number.isFinite(n) && n >= 1500 && n <= 20000 ? Math.round(n) : null;
+  };
+  const sortGlobal = (rows) =>
+    rows.slice().sort((a, b) => {
+      if (b.global_points !== a.global_points) return b.global_points - a.global_points;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      if (b.podiums !== a.podiums) return b.podiums - a.podiums;
+      const ap = a.best_pit_ms ?? Number.MAX_SAFE_INTEGER;
+      const bp = b.best_pit_ms ?? Number.MAX_SAFE_INTEGER;
+      if (ap !== bp) return ap - bp;
+      return String(a.updated_at).localeCompare(String(b.updated_at));
+    });
   let nextProposalId = 1;
 
   const sortLb = (rows) =>
@@ -560,6 +591,13 @@ export function createMemoryDb() {
       const standings = padLeagueDivision(realRows, standing.tier, weekKey, standing.division_id, deviceToken);
       const playerRow = standings.find((r) => r.isYou) ?? null;
 
+      await this.registerGlobalPlayer({
+        deviceToken,
+        teamName: profile.team_name,
+        countryFlag: profile.country_flag,
+        leagueTier: standing.tier,
+      });
+
       return {
         weekKey,
         tier: standing.tier,
@@ -572,11 +610,12 @@ export function createMemoryDb() {
         pendingSettlement: profile.pending_settlement,
       };
     },
-    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos }) {
+    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos, bestPitMs = null }) {
       await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
       const sk = `${weekKey}::${deviceToken}`;
       const st = leagueStandings.get(sk);
-      st.league_points += Math.max(0, Math.round(pointsDelta));
+      const cleanDelta = Math.max(0, Math.round(pointsDelta));
+      st.league_points += cleanDelta;
       st.races_played += 1;
       if (Number.isFinite(bestPos) && bestPos >= 1 && bestPos <= 20) {
         st.best_pos = st.best_pos === null ? bestPos : Math.min(st.best_pos, bestPos);
@@ -584,7 +623,22 @@ export function createMemoryDb() {
       if (teamName) st.team_name = teamName;
       if (countryFlag) st.country_flag = countryFlag;
       st.updated_at = new Date().toISOString();
-      return this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const leagueRes = await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const globalRes = await this.recordGlobalRace({
+        deviceToken,
+        teamName: st.team_name,
+        countryFlag: st.country_flag,
+        leagueTier: st.tier,
+        pointsDelta: cleanDelta,
+        bestPos: Number.isFinite(bestPos) ? bestPos : null,
+        bestPitMs,
+      });
+      return {
+        ...leagueRes,
+        globalRank: globalRes.rank,
+        globalTotalPlayers: globalRes.totalPlayers,
+        globalPoints: globalRes.entry?.globalPoints ?? cleanDelta,
+      };
     },
     async claimLeagueSettlement(deviceToken) {
       const profile = leagueProfiles.get(deviceToken);
@@ -592,6 +646,137 @@ export function createMemoryDb() {
       const settled = profile.pending_settlement;
       profile.pending_settlement = null;
       return settled;
+    },
+    async registerGlobalPlayer({ deviceToken, teamName, countryFlag, leagueTier = 0, seedPoints = 0, seedRaces = 0, bestPitMs = null }) {
+      const cleanTier = Math.max(0, Math.min(4, Math.floor(Number(leagueTier) || 0)));
+      const cleanSeedPts = Math.max(0, Math.min(250, Math.round(Number(seedPoints) || 0)));
+      const cleanSeedRaces = Math.max(0, Math.min(25, Math.round(Number(seedRaces) || 0)));
+      const cleanPit = sanitizePit(bestPitMs);
+      let row = globalLeaderboard.get(deviceToken);
+      if (!row) {
+        row = {
+          device_token: deviceToken,
+          team_name: teamName || 'GT Racing',
+          country_flag: countryFlag || '🏁',
+          global_points: cleanSeedPts,
+          wins: 0,
+          podiums: 0,
+          races_played: cleanSeedRaces,
+          best_pit_ms: cleanPit,
+          league_tier: cleanTier,
+          updated_at: new Date().toISOString(),
+        };
+        globalLeaderboard.set(deviceToken, row);
+      } else {
+        if (teamName) row.team_name = teamName;
+        if (countryFlag) row.country_flag = countryFlag;
+        row.league_tier = Math.max(row.league_tier, cleanTier);
+        if (cleanPit !== null && (row.best_pit_ms === null || cleanPit < row.best_pit_ms)) {
+          row.best_pit_ms = cleanPit;
+        }
+        row.updated_at = new Date().toISOString();
+      }
+      return this.getGlobalLeaderboard(deviceToken, 100);
+    },
+    async recordGlobalRace({ deviceToken, teamName, countryFlag, leagueTier = 0, pointsDelta = 0, bestPos = null, bestPitMs = null }) {
+      const cleanDelta = Math.max(0, Math.min(40, Math.round(Number(pointsDelta) || 0)));
+      const cleanTier = Math.max(0, Math.min(4, Math.floor(Number(leagueTier) || 0)));
+      const cleanPit = sanitizePit(bestPitMs);
+      const pos = Number.isFinite(bestPos) && bestPos >= 1 && bestPos <= 20 ? Math.round(bestPos) : null;
+      let row = globalLeaderboard.get(deviceToken);
+      if (!row) {
+        row = {
+          device_token: deviceToken,
+          team_name: teamName || 'GT Racing',
+          country_flag: countryFlag || '🏁',
+          global_points: 0,
+          wins: 0,
+          podiums: 0,
+          races_played: 0,
+          best_pit_ms: null,
+          league_tier: cleanTier,
+          updated_at: new Date().toISOString(),
+        };
+        globalLeaderboard.set(deviceToken, row);
+      }
+      if (teamName) row.team_name = teamName;
+      if (countryFlag) row.country_flag = countryFlag;
+      row.league_tier = cleanTier;
+      row.global_points += cleanDelta;
+      row.races_played += 1;
+      if (pos === 1) row.wins += 1;
+      if (pos !== null && pos <= 3) row.podiums += 1;
+      if (cleanPit !== null && (row.best_pit_ms === null || cleanPit < row.best_pit_ms)) {
+        row.best_pit_ms = cleanPit;
+      }
+      row.updated_at = new Date().toISOString();
+
+      const all = sortGlobal(Array.from(globalLeaderboard.values()));
+      const idx = all.findIndex((r) => r.device_token === deviceToken);
+      const rank = idx >= 0 ? idx + 1 : all.length;
+      const totalPlayers = all.length;
+      const percentile = totalPlayers > 0 ? Math.max(1, Math.min(100, Math.round((rank / totalPlayers) * 100))) : null;
+      return {
+        rank,
+        totalPlayers,
+        percentile,
+        entry: {
+          rank,
+          teamName: row.team_name,
+          countryFlag: row.country_flag,
+          globalPoints: row.global_points,
+          wins: row.wins,
+          podiums: row.podiums,
+          racesPlayed: row.races_played,
+          bestPitMs: row.best_pit_ms,
+          leagueTier: row.league_tier,
+          isYou: true,
+        },
+      };
+    },
+    async getGlobalLeaderboard(deviceToken = null, limit = 100) {
+      const all = sortGlobal(Array.from(globalLeaderboard.values()));
+      const cap = Math.max(1, Math.min(100, Number(limit) || 100));
+      const top100 = all.slice(0, cap).map((r, i) => ({
+        rank: i + 1,
+        teamName: r.team_name,
+        countryFlag: r.country_flag,
+        globalPoints: r.global_points,
+        wins: r.wins,
+        podiums: r.podiums,
+        racesPlayed: r.races_played,
+        bestPitMs: r.best_pit_ms,
+        leagueTier: r.league_tier,
+        isYou: Boolean(deviceToken && r.device_token === deviceToken),
+      }));
+      let playerEntry = null;
+      let percentile = null;
+      if (deviceToken) {
+        const idx = all.findIndex((r) => r.device_token === deviceToken);
+        if (idx >= 0) {
+          const r = all[idx];
+          const rank = idx + 1;
+          percentile = Math.max(1, Math.min(100, Math.round((rank / Math.max(1, all.length)) * 100)));
+          playerEntry = {
+            rank,
+            teamName: r.team_name,
+            countryFlag: r.country_flag,
+            globalPoints: r.global_points,
+            wins: r.wins,
+            podiums: r.podiums,
+            racesPlayed: r.races_played,
+            bestPitMs: r.best_pit_ms,
+            leagueTier: r.league_tier,
+            isYou: true,
+          };
+        }
+      }
+      return {
+        top100,
+        totalPlayers: all.length,
+        playerEntry,
+        percentile,
+      };
     },
   };
 }
@@ -1030,6 +1215,14 @@ export function createPostgresDb(connectionString) {
       );
       const standings = padLeagueDivision(divPeers.rows, Number(st.tier), weekKey, Number(st.division_id), deviceToken);
       const me = standings.find((r) => r.isYou);
+
+      await this.registerGlobalPlayer({
+        deviceToken,
+        teamName: profile.team_name,
+        countryFlag: profile.country_flag,
+        leagueTier: Number(st.tier),
+      });
+
       return {
         weekKey,
         tier: Number(st.tier),
@@ -1042,8 +1235,9 @@ export function createPostgresDb(connectionString) {
         pendingSettlement: profile.pending_settlement,
       };
     },
-    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos }) {
+    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos, bestPitMs = null }) {
       await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const cleanDelta = Math.max(0, Math.round(pointsDelta));
       await pool.query(
         `UPDATE fgtm_league_standings
          SET league_points = league_points + $3,
@@ -1057,9 +1251,24 @@ export function createPostgresDb(connectionString) {
              country_flag = COALESCE(NULLIF($6, ''), country_flag),
              updated_at = NOW()
          WHERE week_key = $1 AND device_token = $2`,
-        [weekKey, deviceToken, Math.max(0, Math.round(pointsDelta)), Number.isFinite(bestPos) ? bestPos : null, teamName || '', countryFlag || '']
+        [weekKey, deviceToken, cleanDelta, Number.isFinite(bestPos) ? bestPos : null, teamName || '', countryFlag || '']
       );
-      return this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const leagueRes = await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const globalRes = await this.recordGlobalRace({
+        deviceToken,
+        teamName: teamName || '',
+        countryFlag: countryFlag || '',
+        leagueTier: leagueRes.tier,
+        pointsDelta: cleanDelta,
+        bestPos: Number.isFinite(bestPos) ? bestPos : null,
+        bestPitMs,
+      });
+      return {
+        ...leagueRes,
+        globalRank: globalRes.rank,
+        globalTotalPlayers: globalRes.totalPlayers,
+        globalPoints: globalRes.entry?.globalPoints ?? cleanDelta,
+      };
     },
     async claimLeagueSettlement(deviceToken) {
       const res = await pool.query(
@@ -1070,6 +1279,127 @@ export function createPostgresDb(connectionString) {
         [deviceToken]
       );
       return res.rows[0]?.pending_settlement ?? null;
+    },
+    async registerGlobalPlayer({ deviceToken, teamName, countryFlag, leagueTier = 0, seedPoints = 0, seedRaces = 0, bestPitMs = null }) {
+      const cleanTier = Math.max(0, Math.min(4, Math.floor(Number(leagueTier) || 0)));
+      const cleanSeedPts = Math.max(0, Math.min(250, Math.round(Number(seedPoints) || 0)));
+      const cleanSeedRaces = Math.max(0, Math.min(25, Math.round(Number(seedRaces) || 0)));
+      const pitNum = Number(bestPitMs);
+      const cleanPit = Number.isFinite(pitNum) && pitNum >= 1500 && pitNum <= 20000 ? Math.round(pitNum) : null;
+      await pool.query(
+        `INSERT INTO fgtm_global_leaderboard
+           (device_token, team_name, country_flag, global_points, races_played, best_pit_ms, league_tier, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+         ON CONFLICT (device_token) DO UPDATE
+           SET team_name = COALESCE(NULLIF($2, ''), fgtm_global_leaderboard.team_name),
+               country_flag = COALESCE(NULLIF($3, ''), fgtm_global_leaderboard.country_flag),
+               league_tier = GREATEST(fgtm_global_leaderboard.league_tier, $7),
+               best_pit_ms = CASE
+                 WHEN $6::int IS NULL THEN fgtm_global_leaderboard.best_pit_ms
+                 WHEN fgtm_global_leaderboard.best_pit_ms IS NULL THEN $6::int
+                 ELSE LEAST(fgtm_global_leaderboard.best_pit_ms, $6::int)
+               END,
+               updated_at = NOW()`,
+        [deviceToken, teamName || 'GT Racing', countryFlag || '🏁', cleanSeedPts, cleanSeedRaces, cleanPit, cleanTier]
+      );
+      return this.getGlobalLeaderboard(deviceToken, 100);
+    },
+    async recordGlobalRace({ deviceToken, teamName, countryFlag, leagueTier = 0, pointsDelta = 0, bestPos = null, bestPitMs = null }) {
+      const cleanDelta = Math.max(0, Math.min(40, Math.round(Number(pointsDelta) || 0)));
+      const cleanTier = Math.max(0, Math.min(4, Math.floor(Number(leagueTier) || 0)));
+      const pitNum = Number(bestPitMs);
+      const cleanPit = Number.isFinite(pitNum) && pitNum >= 1500 && pitNum <= 20000 ? Math.round(pitNum) : null;
+      const pos = Number.isFinite(bestPos) && bestPos >= 1 && bestPos <= 20 ? Math.round(bestPos) : null;
+      const winAdd = pos === 1 ? 1 : 0;
+      const podAdd = pos !== null && pos <= 3 ? 1 : 0;
+      await pool.query(
+        `INSERT INTO fgtm_global_leaderboard
+           (device_token, team_name, country_flag, global_points, wins, podiums, races_played, best_pit_ms, league_tier, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, NOW())
+         ON CONFLICT (device_token) DO UPDATE
+           SET team_name = COALESCE(NULLIF($2, ''), fgtm_global_leaderboard.team_name),
+               country_flag = COALESCE(NULLIF($3, ''), fgtm_global_leaderboard.country_flag),
+               global_points = fgtm_global_leaderboard.global_points + $4,
+               wins = fgtm_global_leaderboard.wins + $5,
+               podiums = fgtm_global_leaderboard.podiums + $6,
+               races_played = fgtm_global_leaderboard.races_played + 1,
+               best_pit_ms = CASE
+                 WHEN $7::int IS NULL THEN fgtm_global_leaderboard.best_pit_ms
+                 WHEN fgtm_global_leaderboard.best_pit_ms IS NULL THEN $7::int
+                 ELSE LEAST(fgtm_global_leaderboard.best_pit_ms, $7::int)
+               END,
+               league_tier = $8,
+               updated_at = NOW()`,
+        [deviceToken, teamName || 'GT Racing', countryFlag || '🏁', cleanDelta, winAdd, podAdd, cleanPit, cleanTier]
+      );
+      const board = await this.getGlobalLeaderboard(deviceToken, 1);
+      return {
+        rank: board.playerEntry?.rank ?? 1,
+        totalPlayers: board.totalPlayers,
+        percentile: board.percentile,
+        entry: board.playerEntry,
+      };
+    },
+    async getGlobalLeaderboard(deviceToken = null, limit = 100) {
+      const cap = Math.max(1, Math.min(100, Number(limit) || 100));
+      const topRes = await pool.query(
+        `SELECT device_token, team_name, country_flag, global_points, wins, podiums, races_played, best_pit_ms, league_tier,
+                ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
+         FROM fgtm_global_leaderboard
+         ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC
+         LIMIT $1`,
+        [cap]
+      );
+      const top100 = topRes.rows.map((r) => ({
+        rank: Number(r.rank),
+        teamName: r.team_name,
+        countryFlag: r.country_flag,
+        globalPoints: Number(r.global_points),
+        wins: Number(r.wins),
+        podiums: Number(r.podiums),
+        racesPlayed: Number(r.races_played),
+        bestPitMs: r.best_pit_ms === null ? null : Number(r.best_pit_ms),
+        leagueTier: Number(r.league_tier),
+        isYou: Boolean(deviceToken && r.device_token === deviceToken),
+      }));
+      const cntRes = await pool.query('SELECT COUNT(*)::int AS total FROM fgtm_global_leaderboard');
+      const totalPlayers = cntRes.rows[0]?.total ?? 0;
+      let playerEntry = null;
+      let percentile = null;
+      if (deviceToken) {
+        const meRes = await pool.query(
+          `SELECT * FROM (
+             SELECT device_token, team_name, country_flag, global_points, wins, podiums, races_played, best_pit_ms, league_tier,
+                    ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
+             FROM fgtm_global_leaderboard
+           ) ranked
+           WHERE device_token = $1`,
+          [deviceToken]
+        );
+        if (meRes.rows.length > 0) {
+          const r = meRes.rows[0];
+          const rank = Number(r.rank);
+          percentile = Math.max(1, Math.min(100, Math.round((rank / Math.max(1, totalPlayers)) * 100)));
+          playerEntry = {
+            rank,
+            teamName: r.team_name,
+            countryFlag: r.country_flag,
+            globalPoints: Number(r.global_points),
+            wins: Number(r.wins),
+            podiums: Number(r.podiums),
+            racesPlayed: Number(r.races_played),
+            bestPitMs: r.best_pit_ms === null ? null : Number(r.best_pit_ms),
+            leagueTier: Number(r.league_tier),
+            isYou: true,
+          };
+        }
+      }
+      return {
+        top100,
+        totalPlayers,
+        playerEntry,
+        percentile,
+      };
     },
   };
 }

@@ -1,6 +1,105 @@
 import pg from 'pg';
+import { LEAGUE_TIERS } from './guardrails.mjs';
 
 const { Pool } = pg;
+
+const AI_LEAGUE_TEAMS = [
+  ['Scuderia Rosso', '🇮🇹'], ['Papaya Velocity', '🇬🇧'], ['Silver Arrowworks', '🇩🇪'],
+  ['Azure Racing', '🇫🇷'], ['Emerald Works', '🇬🇧'], ['Midnight Bulls', '🇦🇹'],
+  ['Nordic Apex', '🇸🇪'], ['Bosphorus GP', '🇹🇷'], ['Sakura Speed', '🇯🇵'],
+  ['Paulista Motorsport', '🇧🇷'], ['Iberia Track', '🇪🇸'], ['Alpine Crest', '🇨🇭'],
+  ['Desert Pulse', '🇦🇪'], ['Maple Racing', '🇨🇦'], ['Southern Cross GP', '🇦🇺'],
+  ['Baltic Drift', '🇫🇮'], ['Krakow Engine', '🇵🇱'], ['Seoul Aero', '🇰🇷'],
+  ['Andes Racing', '🇦🇷'], ['Atlantic Works', '🇺🇸'],
+];
+
+function hashSeedNum(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function aggregateFriendStandings(entries) {
+  const byPlayer = new Map();
+  for (const e of entries) {
+    const key = e.device_token;
+    const prev = byPlayer.get(key) ?? {
+      deviceToken: key,
+      teamName: e.team_name,
+      countryFlag: e.country_flag,
+      totalPoints: 0,
+      roundsPlayed: 0,
+      bestPos: 99,
+      totalTimeMs: 0,
+      bestPitMs: null,
+      lastStrategy: e.strategy_summary || '',
+    };
+    prev.totalPoints += Number(e.points || 0);
+    prev.roundsPlayed += 1;
+    prev.bestPos = Math.min(prev.bestPos, Number(e.best_pos || 20));
+    prev.totalTimeMs += Number(e.total_time_ms || 0);
+    if (e.best_pit_ms !== null && e.best_pit_ms !== undefined) {
+      prev.bestPitMs = prev.bestPitMs === null ? Number(e.best_pit_ms) : Math.min(prev.bestPitMs, Number(e.best_pit_ms));
+    }
+    prev.lastStrategy = e.strategy_summary || prev.lastStrategy;
+    byPlayer.set(key, prev);
+  }
+  return Array.from(byPlayer.values())
+    .sort((a, b) => b.totalPoints - a.totalPoints || a.bestPos - b.bestPos || a.totalTimeMs - b.totalTimeMs)
+    .map((r, i) => ({
+      rank: i + 1,
+      teamName: r.teamName,
+      countryFlag: r.countryFlag,
+      totalPoints: r.totalPoints,
+      roundsPlayed: r.roundsPlayed,
+      bestPos: r.bestPos === 99 ? null : r.bestPos,
+      totalTimeMs: r.totalTimeMs,
+      bestPitMs: r.bestPitMs,
+      lastStrategy: r.lastStrategy,
+      deviceToken: r.deviceToken,
+    }));
+}
+
+function padLeagueDivision(realRows, tier, weekKey, divisionId, playerToken) {
+  const meta = LEAGUE_TIERS[Math.max(0, Math.min(LEAGUE_TIERS.length - 1, tier))];
+  const out = realRows.map((r) => ({
+    teamName: r.team_name,
+    countryFlag: r.country_flag,
+    leaguePoints: Number(r.league_points || 0),
+    racesPlayed: Number(r.races_played || 0),
+    bestPos: r.best_pos === null || r.best_pos === undefined ? null : Number(r.best_pos),
+    isYou: r.device_token === playerToken,
+    isAiBaseline: false,
+  }));
+  let seed = hashSeedNum(`div_${weekKey}_${tier}_${divisionId}`);
+  const pool = [...AI_LEAGUE_TEAMS];
+  while (out.length < 20 && pool.length > 0) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const pickIdx = seed % pool.length;
+    const [teamName, countryFlag] = pool.splice(pickIdx, 1)[0];
+    if (out.some((o) => o.teamName === teamName)) continue;
+    const spread = ((seed >>> 4) % 70) - 35; // -35..+34 around tier baseline
+    const pts = Math.max(4, meta.baselinePoints + spread);
+    out.push({
+      teamName,
+      countryFlag,
+      leaguePoints: pts,
+      racesPlayed: Math.max(1, Math.round(pts / 18)),
+      bestPos: Math.max(1, Math.min(12, 6 - Math.floor(spread / 15))),
+      isYou: false,
+      isAiBaseline: true,
+    });
+  }
+  out.sort((a, b) => b.leaguePoints - a.leaguePoints || (a.bestPos ?? 20) - (b.bestPos ?? 20));
+  return out.map((r, i) => ({
+    rank: i + 1,
+    zone: i < 5 ? 'promote' : i >= 15 ? 'relegate' : 'hold',
+    ...r,
+  }));
+}
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS fgtm_live_config (
@@ -51,6 +150,57 @@ CREATE TABLE IF NOT EXISTS fgtm_ai_proposals (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   applied_at TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS fgtm_friend_rooms (
+  room_code TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  title TEXT NOT NULL,
+  host_token TEXT NOT NULL,
+  host_team TEXT NOT NULL,
+  calendar JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS fgtm_friend_entries (
+  room_code TEXT NOT NULL,
+  round_index INT NOT NULL,
+  device_token TEXT NOT NULL,
+  team_name TEXT NOT NULL,
+  country_flag TEXT NOT NULL DEFAULT '🏁',
+  best_pos INT NOT NULL,
+  points INT NOT NULL DEFAULT 0,
+  total_time_ms INT NOT NULL,
+  best_pit_ms INT,
+  strategy_summary TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (room_code, round_index, device_token)
+);
+
+CREATE TABLE IF NOT EXISTS fgtm_league_profiles (
+  device_token TEXT PRIMARY KEY,
+  current_tier INT NOT NULL DEFAULT 0,
+  team_name TEXT NOT NULL DEFAULT 'Apex Racing',
+  country_flag TEXT NOT NULL DEFAULT '🏁',
+  last_settled_week TEXT,
+  pending_settlement JSONB,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS fgtm_league_standings (
+  week_key TEXT NOT NULL,
+  device_token TEXT NOT NULL,
+  tier INT NOT NULL,
+  division_id INT NOT NULL DEFAULT 1,
+  team_name TEXT NOT NULL,
+  country_flag TEXT NOT NULL DEFAULT '🏁',
+  league_points INT NOT NULL DEFAULT 0,
+  races_played INT NOT NULL DEFAULT 0,
+  best_pos INT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (week_key, device_token)
+);
+CREATE INDEX IF NOT EXISTS idx_fgtm_league_div
+  ON fgtm_league_standings (week_key, tier, division_id, league_points DESC);
 `;
 
 export function createMemoryDb() {
@@ -59,6 +209,10 @@ export function createMemoryDb() {
   const saves = new Map(); // deviceToken -> row
   const telemetry = [];
   const proposals = [];
+  const friendRooms = new Map();
+  const friendEntries = new Map(); // `${roomCode}::${roundIndex}::${deviceToken}` -> row
+  const leagueProfiles = new Map();
+  const leagueStandings = new Map(); // `${weekKey}::${deviceToken}` -> row
   let nextProposalId = 1;
 
   const sortLb = (rows) =>
@@ -265,6 +419,176 @@ export function createMemoryDb() {
       row.status = 'applied';
       row.applied_at = new Date().toISOString();
       return row;
+    },
+    async createFriendRoom({ roomCode, mode, title, hostToken, hostTeam, calendar }) {
+      const row = {
+        room_code: roomCode,
+        mode,
+        title,
+        host_token: hostToken,
+        host_team: hostTeam,
+        calendar,
+        created_at: new Date().toISOString(),
+      };
+      friendRooms.set(roomCode, row);
+      return row;
+    },
+    async getFriendRoom(roomCode) {
+      const room = friendRooms.get(roomCode);
+      if (!room) return null;
+      const entries = Array.from(friendEntries.values()).filter((e) => e.room_code === roomCode);
+      return {
+        roomCode: room.room_code,
+        mode: room.mode,
+        title: room.title,
+        hostTeam: room.host_team,
+        calendar: room.calendar,
+        createdAt: room.created_at,
+        entries: entries.map((e) => ({
+          roundIndex: e.round_index,
+          teamName: e.team_name,
+          countryFlag: e.country_flag,
+          bestPos: e.best_pos,
+          points: e.points,
+          totalTimeMs: e.total_time_ms,
+          bestPitMs: e.best_pit_ms,
+          strategySummary: e.strategy_summary,
+          deviceToken: e.device_token,
+        })),
+        standings: aggregateFriendStandings(entries),
+      };
+    },
+    async upsertFriendEntry({ roomCode, roundIndex, deviceToken, teamName, countryFlag, bestPos, points, totalTimeMs, bestPitMs, strategySummary }) {
+      const k = `${roomCode}::${roundIndex}::${deviceToken}`;
+      const existing = friendEntries.get(k);
+      const isBetter = !existing || bestPos < existing.best_pos || (bestPos === existing.best_pos && totalTimeMs < existing.total_time_ms);
+      if (isBetter) {
+        friendEntries.set(k, {
+          room_code: roomCode,
+          round_index: roundIndex,
+          device_token: deviceToken,
+          team_name: teamName,
+          country_flag: countryFlag,
+          best_pos: bestPos,
+          points,
+          total_time_ms: totalTimeMs,
+          best_pit_ms: bestPitMs,
+          strategy_summary: strategySummary,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return this.getFriendRoom(roomCode);
+    },
+    async getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag }) {
+      let profile = leagueProfiles.get(deviceToken);
+      if (!profile) {
+        profile = {
+          device_token: deviceToken,
+          current_tier: 0,
+          team_name: teamName || 'Apex Racing',
+          country_flag: countryFlag || '🏁',
+          last_settled_week: null,
+          pending_settlement: null,
+          updated_at: new Date().toISOString(),
+        };
+        leagueProfiles.set(deviceToken, profile);
+      } else {
+        if (teamName) profile.team_name = teamName;
+        if (countryFlag) profile.country_flag = countryFlag;
+      }
+
+      if (prevWeekKey && profile.last_settled_week !== prevWeekKey) {
+        const prevRow = leagueStandings.get(`${prevWeekKey}::${deviceToken}`);
+        if (prevRow && prevRow.races_played > 0) {
+          const peers = Array.from(leagueStandings.values()).filter(
+            (r) => r.week_key === prevWeekKey && r.tier === prevRow.tier && r.division_id === prevRow.division_id
+          );
+          const divTable = padLeagueDivision(peers, prevRow.tier, prevWeekKey, prevRow.division_id, deviceToken);
+          const me = divTable.find((d) => d.isYou);
+          const rank = me?.rank ?? 10;
+          const oldTier = prevRow.tier;
+          const tierMeta = LEAGUE_TIERS[oldTier];
+          let outcome = 'held';
+          let newTier = oldTier;
+          let rewardCoins = tierMeta.holdRewardCoins;
+          if (rank <= 5 && oldTier < 4) {
+            outcome = 'promoted';
+            newTier = oldTier + 1;
+            rewardCoins = tierMeta.promoteRewardCoins;
+          } else if (rank <= 5 && oldTier === 4) {
+            outcome = 'promoted';
+            newTier = 4;
+            rewardCoins = tierMeta.promoteRewardCoins;
+          } else if (rank >= 16 && oldTier > 0) {
+            outcome = 'relegated';
+            newTier = oldTier - 1;
+            rewardCoins = tierMeta.relegateRewardCoins;
+          }
+          profile.current_tier = newTier;
+          profile.last_settled_week = prevWeekKey;
+          profile.pending_settlement = { weekKey: prevWeekKey, rank, oldTier, newTier, outcome, rewardCoins };
+        }
+      }
+
+      const sk = `${weekKey}::${deviceToken}`;
+      let standing = leagueStandings.get(sk);
+      if (!standing) {
+        const sameTierCount = Array.from(leagueStandings.values()).filter(
+          (r) => r.week_key === weekKey && r.tier === profile.current_tier
+        ).length;
+        standing = {
+          week_key: weekKey,
+          device_token: deviceToken,
+          tier: profile.current_tier,
+          division_id: Math.floor(sameTierCount / 20) + 1,
+          team_name: profile.team_name,
+          country_flag: profile.country_flag,
+          league_points: 0,
+          races_played: 0,
+          best_pos: null,
+          updated_at: new Date().toISOString(),
+        };
+        leagueStandings.set(sk, standing);
+      }
+
+      const realRows = Array.from(leagueStandings.values()).filter(
+        (r) => r.week_key === weekKey && r.tier === standing.tier && r.division_id === standing.division_id
+      );
+      const standings = padLeagueDivision(realRows, standing.tier, weekKey, standing.division_id, deviceToken);
+      const playerRow = standings.find((r) => r.isYou) ?? null;
+
+      return {
+        weekKey,
+        tier: standing.tier,
+        tierMeta: LEAGUE_TIERS[standing.tier],
+        divisionId: standing.division_id,
+        standings,
+        playerRank: playerRow?.rank ?? 20,
+        playerPoints: standing.league_points,
+        racesPlayed: standing.races_played,
+        pendingSettlement: profile.pending_settlement,
+      };
+    },
+    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos }) {
+      await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      const sk = `${weekKey}::${deviceToken}`;
+      const st = leagueStandings.get(sk);
+      st.league_points += Math.max(0, Math.round(pointsDelta));
+      st.races_played += 1;
+      if (Number.isFinite(bestPos) && bestPos >= 1 && bestPos <= 20) {
+        st.best_pos = st.best_pos === null ? bestPos : Math.min(st.best_pos, bestPos);
+      }
+      if (teamName) st.team_name = teamName;
+      if (countryFlag) st.country_flag = countryFlag;
+      st.updated_at = new Date().toISOString();
+      return this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+    },
+    async claimLeagueSettlement(deviceToken) {
+      const profile = leagueProfiles.get(deviceToken);
+      if (!profile || !profile.pending_settlement) return null;
+      const settled = profile.pending_settlement;
+      profile.pending_settlement = null;
+      return settled;
     },
   };
 }
@@ -550,6 +874,190 @@ export function createPostgresDb(connectionString) {
         [Number(id)]
       );
       return res.rows[0] ?? null;
+    },
+    async createFriendRoom({ roomCode, mode, title, hostToken, hostTeam, calendar }) {
+      const res = await pool.query(
+        `INSERT INTO fgtm_friend_rooms (room_code, mode, title, host_token, host_team, calendar)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+         RETURNING *`,
+        [roomCode, mode, title, hostToken, hostTeam, JSON.stringify(calendar)]
+      );
+      return res.rows[0];
+    },
+    async getFriendRoom(roomCode) {
+      const rRes = await pool.query('SELECT * FROM fgtm_friend_rooms WHERE room_code = $1', [roomCode]);
+      if (rRes.rows.length === 0) return null;
+      const room = rRes.rows[0];
+      const eRes = await pool.query(
+        'SELECT * FROM fgtm_friend_entries WHERE room_code = $1 ORDER BY round_index ASC, best_pos ASC, total_time_ms ASC',
+        [roomCode]
+      );
+      return {
+        roomCode: room.room_code,
+        mode: room.mode,
+        title: room.title,
+        hostTeam: room.host_team,
+        calendar: room.calendar,
+        createdAt: room.created_at,
+        entries: eRes.rows.map((e) => ({
+          roundIndex: Number(e.round_index),
+          teamName: e.team_name,
+          countryFlag: e.country_flag,
+          bestPos: Number(e.best_pos),
+          points: Number(e.points),
+          totalTimeMs: Number(e.total_time_ms),
+          bestPitMs: e.best_pit_ms === null ? null : Number(e.best_pit_ms),
+          strategySummary: e.strategy_summary,
+          deviceToken: e.device_token,
+        })),
+        standings: aggregateFriendStandings(eRes.rows),
+      };
+    },
+    async upsertFriendEntry({ roomCode, roundIndex, deviceToken, teamName, countryFlag, bestPos, points, totalTimeMs, bestPitMs, strategySummary }) {
+      await pool.query(
+        `INSERT INTO fgtm_friend_entries
+           (room_code, round_index, device_token, team_name, country_flag, best_pos, points, total_time_ms, best_pit_ms, strategy_summary, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+         ON CONFLICT (room_code, round_index, device_token) DO UPDATE
+           SET team_name = EXCLUDED.team_name,
+               country_flag = EXCLUDED.country_flag,
+               best_pos = LEAST(fgtm_friend_entries.best_pos, EXCLUDED.best_pos),
+               points = GREATEST(fgtm_friend_entries.points, EXCLUDED.points),
+               total_time_ms = CASE
+                 WHEN EXCLUDED.best_pos < fgtm_friend_entries.best_pos THEN EXCLUDED.total_time_ms
+                 WHEN EXCLUDED.best_pos = fgtm_friend_entries.best_pos AND EXCLUDED.total_time_ms < fgtm_friend_entries.total_time_ms THEN EXCLUDED.total_time_ms
+                 ELSE fgtm_friend_entries.total_time_ms
+               END,
+               best_pit_ms = CASE
+                 WHEN EXCLUDED.best_pit_ms IS NULL THEN fgtm_friend_entries.best_pit_ms
+                 WHEN fgtm_friend_entries.best_pit_ms IS NULL THEN EXCLUDED.best_pit_ms
+                 ELSE LEAST(fgtm_friend_entries.best_pit_ms, EXCLUDED.best_pit_ms)
+               END,
+               strategy_summary = EXCLUDED.strategy_summary,
+               updated_at = NOW()`,
+        [roomCode, roundIndex, deviceToken, teamName, countryFlag, bestPos, points, totalTimeMs, bestPitMs, strategySummary]
+      );
+      return this.getFriendRoom(roomCode);
+    },
+    async getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag }) {
+      await pool.query(
+        `INSERT INTO fgtm_league_profiles (device_token, current_tier, team_name, country_flag)
+         VALUES ($1, 0, $2, $3)
+         ON CONFLICT (device_token) DO UPDATE
+           SET team_name = COALESCE(NULLIF($2, ''), fgtm_league_profiles.team_name),
+               country_flag = COALESCE(NULLIF($3, ''), fgtm_league_profiles.country_flag),
+               updated_at = NOW()`,
+        [deviceToken, teamName || 'Apex Racing', countryFlag || '🏁']
+      );
+      const pRes = await pool.query('SELECT * FROM fgtm_league_profiles WHERE device_token = $1', [deviceToken]);
+      const profile = pRes.rows[0];
+
+      if (prevWeekKey && profile.last_settled_week !== prevWeekKey) {
+        const prevRes = await pool.query(
+          'SELECT * FROM fgtm_league_standings WHERE week_key = $1 AND device_token = $2',
+          [prevWeekKey, deviceToken]
+        );
+        if (prevRes.rows.length > 0 && Number(prevRes.rows[0].races_played) > 0) {
+          const pr = prevRes.rows[0];
+          const peersRes = await pool.query(
+            'SELECT * FROM fgtm_league_standings WHERE week_key = $1 AND tier = $2 AND division_id = $3',
+            [prevWeekKey, pr.tier, pr.division_id]
+          );
+          const divTable = padLeagueDivision(peersRes.rows, Number(pr.tier), prevWeekKey, Number(pr.division_id), deviceToken);
+          const me = divTable.find((d) => d.isYou);
+          const rank = me?.rank ?? 10;
+          const oldTier = Number(pr.tier);
+          const meta = LEAGUE_TIERS[oldTier];
+          let outcome = 'held';
+          let newTier = oldTier;
+          let rewardCoins = meta.holdRewardCoins;
+          if (rank <= 5) {
+            outcome = 'promoted';
+            newTier = Math.min(4, oldTier + 1);
+            rewardCoins = meta.promoteRewardCoins;
+          } else if (rank >= 16 && oldTier > 0) {
+            outcome = 'relegated';
+            newTier = oldTier - 1;
+            rewardCoins = meta.relegateRewardCoins;
+          }
+          const settlement = { weekKey: prevWeekKey, rank, oldTier, newTier, outcome, rewardCoins };
+          await pool.query(
+            `UPDATE fgtm_league_profiles
+             SET current_tier = $2, last_settled_week = $3, pending_settlement = $4::jsonb, updated_at = NOW()
+             WHERE device_token = $1`,
+            [deviceToken, newTier, prevWeekKey, JSON.stringify(settlement)]
+          );
+          profile.current_tier = newTier;
+          profile.pending_settlement = settlement;
+        }
+      }
+
+      const existingSt = await pool.query(
+        'SELECT * FROM fgtm_league_standings WHERE week_key = $1 AND device_token = $2',
+        [weekKey, deviceToken]
+      );
+      let st = existingSt.rows[0];
+      if (!st) {
+        const cntRes = await pool.query(
+          'SELECT COUNT(*)::int AS cnt FROM fgtm_league_standings WHERE week_key = $1 AND tier = $2',
+          [weekKey, profile.current_tier]
+        );
+        const divisionId = Math.floor((cntRes.rows[0]?.cnt ?? 0) / 20) + 1;
+        const ins = await pool.query(
+          `INSERT INTO fgtm_league_standings (week_key, device_token, tier, division_id, team_name, country_flag)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING *`,
+          [weekKey, deviceToken, profile.current_tier, divisionId, profile.team_name, profile.country_flag]
+        );
+        st = ins.rows[0];
+      }
+
+      const divPeers = await pool.query(
+        'SELECT * FROM fgtm_league_standings WHERE week_key = $1 AND tier = $2 AND division_id = $3',
+        [weekKey, st.tier, st.division_id]
+      );
+      const standings = padLeagueDivision(divPeers.rows, Number(st.tier), weekKey, Number(st.division_id), deviceToken);
+      const me = standings.find((r) => r.isYou);
+      return {
+        weekKey,
+        tier: Number(st.tier),
+        tierMeta: LEAGUE_TIERS[Number(st.tier)],
+        divisionId: Number(st.division_id),
+        standings,
+        playerRank: me?.rank ?? 20,
+        playerPoints: Number(st.league_points),
+        racesPlayed: Number(st.races_played),
+        pendingSettlement: profile.pending_settlement,
+      };
+    },
+    async addWeeklyLeaguePoints({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag, pointsDelta, bestPos }) {
+      await this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+      await pool.query(
+        `UPDATE fgtm_league_standings
+         SET league_points = league_points + $3,
+             races_played = races_played + 1,
+             best_pos = CASE
+               WHEN $4::int IS NULL THEN best_pos
+               WHEN best_pos IS NULL THEN $4::int
+               ELSE LEAST(best_pos, $4::int)
+             END,
+             team_name = COALESCE(NULLIF($5, ''), team_name),
+             country_flag = COALESCE(NULLIF($6, ''), country_flag),
+             updated_at = NOW()
+         WHERE week_key = $1 AND device_token = $2`,
+        [weekKey, deviceToken, Math.max(0, Math.round(pointsDelta)), Number.isFinite(bestPos) ? bestPos : null, teamName || '', countryFlag || '']
+      );
+      return this.getOrEnrollWeeklyLeague({ weekKey, prevWeekKey, deviceToken, teamName, countryFlag });
+    },
+    async claimLeagueSettlement(deviceToken) {
+      const res = await pool.query(
+        `UPDATE fgtm_league_profiles
+         SET pending_settlement = NULL, updated_at = NOW()
+         WHERE device_token = $1 AND pending_settlement IS NOT NULL
+         RETURNING pending_settlement`,
+        [deviceToken]
+      );
+      return res.rows[0]?.pending_settlement ?? null;
     },
   };
 }

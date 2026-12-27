@@ -5,7 +5,10 @@ import {
   clampBalanceTuning,
   sanitizeText,
   validateDeviceToken,
+  validateFriendRoomCreate,
+  validateFriendScoreSubmit,
   validateLeaderboardSubmission,
+  validateRoomCode,
   validateWeekKey,
 } from './guardrails.mjs';
 import {
@@ -313,6 +316,189 @@ export function createLiveOpsRouter(db) {
         }
         const count = await db.insertTelemetryEvents(events);
         sendJson(res, 200, { ok: true, accepted: count });
+        return true;
+      }
+
+      // ==================== FRIEND DUEL & PRIVATE LEAGUE ====================
+      if (req.method === 'POST' && pathname === '/api/fgtm/friends/rooms') {
+        const body = await readJsonBody(req);
+        const parsed = validateFriendRoomCreate(body);
+        if (!parsed.ok) {
+          sendJson(res, 400, { ok: false, error: parsed.error });
+          return true;
+        }
+        if (!checkRateLimit(`room:${parsed.data.hostToken}`, 15)) {
+          sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' });
+          return true;
+        }
+        let roomCode = generateTransferCode();
+        for (let i = 0; i < 4; i++) {
+          const exists = await db.getFriendRoom(roomCode);
+          if (!exists) break;
+          roomCode = generateTransferCode();
+        }
+        await db.createFriendRoom({ roomCode, ...parsed.data });
+        const room = await db.getFriendRoom(roomCode);
+        sendJson(res, 200, { ok: true, room });
+        return true;
+      }
+
+      const roomGetMatch = pathname.match(/^\/api\/fgtm\/friends\/rooms\/([A-Za-z0-9]{6})$/);
+      if (req.method === 'GET' && roomGetMatch) {
+        const code = validateRoomCode(roomGetMatch[1]);
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (!code) {
+          sendJson(res, 400, { ok: false, error: 'Invalid room code' });
+          return true;
+        }
+        const room = await db.getFriendRoom(code);
+        if (!room) {
+          sendJson(res, 404, { ok: false, error: 'Room not found' });
+          return true;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          room: {
+            ...room,
+            standings: room.standings.map((s) => ({
+              rank: s.rank,
+              teamName: s.teamName,
+              countryFlag: s.countryFlag,
+              totalPoints: s.totalPoints,
+              roundsPlayed: s.roundsPlayed,
+              bestPos: s.bestPos,
+              totalTimeMs: s.totalTimeMs,
+              bestPitMs: s.bestPitMs,
+              lastStrategy: s.lastStrategy,
+              isYou: Boolean(deviceToken && s.deviceToken === deviceToken),
+            })),
+            entries: room.entries.map((e) => ({
+              roundIndex: e.roundIndex,
+              teamName: e.teamName,
+              countryFlag: e.countryFlag,
+              bestPos: e.bestPos,
+              points: e.points,
+              totalTimeMs: e.totalTimeMs,
+              bestPitMs: e.bestPitMs,
+              strategySummary: e.strategySummary,
+              isYou: Boolean(deviceToken && e.deviceToken === deviceToken),
+            })),
+          },
+        });
+        return true;
+      }
+
+      const roomSubmitMatch = pathname.match(/^\/api\/fgtm\/friends\/rooms\/([A-Za-z0-9]{6})\/submit$/);
+      if (req.method === 'POST' && roomSubmitMatch) {
+        const code = validateRoomCode(roomSubmitMatch[1]);
+        if (!code) {
+          sendJson(res, 400, { ok: false, error: 'Invalid room code' });
+          return true;
+        }
+        const existing = await db.getFriendRoom(code);
+        if (!existing) {
+          sendJson(res, 404, { ok: false, error: 'Room not found' });
+          return true;
+        }
+        const body = await readJsonBody(req);
+        const parsed = validateFriendScoreSubmit(body);
+        if (!parsed.ok) {
+          sendJson(res, 400, { ok: false, error: parsed.error });
+          return true;
+        }
+        const updated = await db.upsertFriendEntry({ roomCode: code, ...parsed.data });
+        const myRow = updated.standings.find((s) => s.deviceToken === parsed.data.deviceToken);
+        sendJson(res, 200, {
+          ok: true,
+          rank: myRow?.rank ?? 1,
+          totalPlayers: updated.standings.length,
+          room: {
+            ...updated,
+            standings: updated.standings.map((s) => ({
+              rank: s.rank,
+              teamName: s.teamName,
+              countryFlag: s.countryFlag,
+              totalPoints: s.totalPoints,
+              roundsPlayed: s.roundsPlayed,
+              bestPos: s.bestPos,
+              totalTimeMs: s.totalTimeMs,
+              bestPitMs: s.bestPitMs,
+              lastStrategy: s.lastStrategy,
+              isYou: s.deviceToken === parsed.data.deviceToken,
+            })),
+            entries: updated.entries.map((e) => ({
+              roundIndex: e.roundIndex,
+              teamName: e.teamName,
+              countryFlag: e.countryFlag,
+              bestPos: e.bestPos,
+              points: e.points,
+              totalTimeMs: e.totalTimeMs,
+              bestPitMs: e.bestPitMs,
+              strategySummary: e.strategySummary,
+              isYou: e.deviceToken === parsed.data.deviceToken,
+            })),
+          },
+        });
+        return true;
+      }
+
+      // ==================== WEEKLY PROMOTION / RELEGATION LEAGUES ====================
+      if (req.method === 'GET' && pathname === '/api/fgtm/league/me') {
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (!deviceToken) {
+          sendJson(res, 400, { ok: false, error: 'Missing or invalid deviceToken' });
+          return true;
+        }
+        const teamName = sanitizeText(parsedUrl.searchParams.get('teamName') || 'Apex Racing', 24);
+        const countryFlag = sanitizeText(parsedUrl.searchParams.get('countryFlag') || '🏁', 12) || '🏁';
+        const data = await db.getOrEnrollWeeklyLeague({
+          weekKey: getIsoWeekKey(),
+          prevWeekKey: getPreviousWeekKey(),
+          deviceToken,
+          teamName,
+          countryFlag,
+        });
+        sendJson(res, 200, { ok: true, ...data });
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/league/points') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) {
+          sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' });
+          return true;
+        }
+        const pointsDelta = Math.max(0, Math.min(40, Math.round(Number(body?.pointsDelta || 0))));
+        const bestPos = body?.bestPos ? Math.max(1, Math.min(20, Math.round(Number(body.bestPos)))) : null;
+        const teamName = sanitizeText(body?.teamName || 'Apex Racing', 24);
+        const countryFlag = sanitizeText(body?.countryFlag || '🏁', 12) || '🏁';
+        const data = await db.addWeeklyLeaguePoints({
+          weekKey: getIsoWeekKey(),
+          prevWeekKey: getPreviousWeekKey(),
+          deviceToken,
+          teamName,
+          countryFlag,
+          pointsDelta,
+          bestPos,
+        });
+        sendJson(res, 200, { ok: true, ...data });
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/fgtm/league/claim-settlement') {
+        const body = await readJsonBody(req);
+        const deviceToken = validateDeviceToken(body?.deviceToken || '');
+        if (!deviceToken) {
+          sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' });
+          return true;
+        }
+        const settled = await db.claimLeagueSettlement(deviceToken);
+        if (!settled) {
+          sendJson(res, 404, { ok: false, error: 'No pending settlement' });
+          return true;
+        }
+        sendJson(res, 200, { ok: true, settlement: settled });
         return true;
       }
 

@@ -296,3 +296,168 @@ export function checkRateLimit(key, maxPerHour = 20, nowMs = Date.now()) {
 export function resetRateLimits() {
   rateBuckets.clear();
 }
+
+export const LEAGUE_TIERS = Object.freeze([
+  {
+    tier: 0,
+    id: 'bronze',
+    nameEn: 'BRONZE',
+    nameTr: 'BRONZ',
+    accentColor: '#d97706',
+    promoteRewardCoins: 300,
+    holdRewardCoins: 150,
+    relegateRewardCoins: 100,
+    baselinePoints: 28,
+  },
+  {
+    tier: 1,
+    id: 'silver',
+    nameEn: 'SILVER',
+    nameTr: 'GÜMÜŞ',
+    accentColor: '#cbd5e1',
+    promoteRewardCoins: 450,
+    holdRewardCoins: 220,
+    relegateRewardCoins: 120,
+    baselinePoints: 52,
+  },
+  {
+    tier: 2,
+    id: 'gold',
+    nameEn: 'GOLD',
+    nameTr: 'ALTIN',
+    accentColor: '#facc15',
+    promoteRewardCoins: 650,
+    holdRewardCoins: 320,
+    relegateRewardCoins: 160,
+    baselinePoints: 82,
+  },
+  {
+    tier: 3,
+    id: 'platinum',
+    nameEn: 'PLATINUM',
+    nameTr: 'PLATİN',
+    accentColor: '#38bdf8',
+    promoteRewardCoins: 900,
+    holdRewardCoins: 450,
+    relegateRewardCoins: 220,
+    baselinePoints: 118,
+  },
+  {
+    tier: 4,
+    id: 'apex_legend',
+    nameEn: 'APEX LEGEND',
+    nameTr: 'APEX EFSANESİ',
+    accentColor: '#c084fc',
+    promoteRewardCoins: 1200,
+    holdRewardCoins: 650,
+    relegateRewardCoins: 300,
+    baselinePoints: 158,
+  },
+]);
+
+export function validateRoomCode(code) {
+  if (typeof code !== 'string') return null;
+  const clean = code.trim().toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(clean) ? clean : null;
+}
+
+export function validateFriendRoomCreate(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'Invalid payload' };
+  const hostToken = validateDeviceToken(body.deviceToken);
+  if (!hostToken) return { ok: false, error: 'Invalid device token' };
+  const mode = body.mode === 'league' ? 'league' : 'duel';
+  const title = sanitizeText(body.title || (mode === 'league' ? 'Friend Championship' : 'Pit Wall Duel'), 32);
+  if (!title || hasForbiddenTerm(title)) return { ok: false, error: 'Invalid room title' };
+  const hostTeam = sanitizeText(body.hostTeam || 'Apex Host', 24);
+  if (!hostTeam || hasForbiddenTerm(hostTeam)) return { ok: false, error: 'Invalid host team name' };
+  const countryFlag = sanitizeText(body.countryFlag || '🏁', 12) || '🏁';
+
+  const trackId = VALID_TRACK_IDS.has(body.trackId) ? body.trackId : 'f1_monza';
+  const laps = Math.round(clamp(body.laps, 5, 15, 8));
+  const rain = Boolean(body.rain);
+
+  const leagueTrackPool = ['f1_monza', 'f1_monaco', 'f1_spa', 'f1_istanbul', 'f1_yas_marina'];
+  const calendar =
+    mode === 'duel'
+      ? [
+          {
+            roundIndex: 0,
+            trackId,
+            laps,
+            rainProbability: rain ? 0.95 : 0.1,
+            p1Grid: 5,
+            p2Grid: 8,
+          },
+        ]
+      : leagueTrackPool.map((tId, idx) => ({
+          roundIndex: idx,
+          trackId: tId,
+          laps: idx === 1 ? 8 : 7,
+          rainProbability: idx === 2 || idx === 3 ? 0.85 : 0.15,
+          p1Grid: 4 + (idx % 3),
+          p2Grid: 8 + (idx % 3),
+        }));
+
+  return {
+    ok: true,
+    data: {
+      mode,
+      title,
+      hostToken,
+      hostTeam,
+      countryFlag,
+      calendar,
+    },
+  };
+}
+
+export function validateFriendScoreSubmit(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'Invalid payload' };
+  const deviceToken = validateDeviceToken(body.deviceToken);
+  if (!deviceToken) return { ok: false, error: 'Invalid device token' };
+  const roundIndex = Math.round(Number(body.roundIndex ?? 0));
+  if (!Number.isFinite(roundIndex) || roundIndex < 0 || roundIndex > 4) {
+    return { ok: false, error: 'roundIndex out of range (0..4)' };
+  }
+  const teamName = sanitizeText(body.teamName || 'Apex Guest', 24);
+  if (!teamName || hasForbiddenTerm(teamName)) return { ok: false, error: 'Invalid team name' };
+  const countryFlag = sanitizeText(body.countryFlag || '🏁', 12) || '🏁';
+  const bestPos = Math.round(Number(body.bestPos));
+  const laps = Math.round(Number(body.laps));
+  const totalTimeMs = Math.round(Number(body.totalTimeMs));
+  if (!Number.isFinite(bestPos) || bestPos < 1 || bestPos > 20) {
+    return { ok: false, error: 'bestPos out of range (1..20)' };
+  }
+  if (!Number.isFinite(laps) || laps < 3 || laps > 25) {
+    return { ok: false, error: 'laps out of range (3..25)' };
+  }
+  if (!Number.isFinite(totalTimeMs) || totalTimeMs < laps * 25_000 || totalTimeMs > 60 * 60 * 1000) {
+    return { ok: false, error: 'totalTimeMs failed sanity check' };
+  }
+  let bestPitMs = null;
+  if (body.bestPitMs !== null && body.bestPitMs !== undefined) {
+    const pit = Math.round(Number(body.bestPitMs));
+    if (!Number.isFinite(pit) || pit < 1400 || pit > 30_000) {
+      return { ok: false, error: 'bestPitMs failed sanity check' };
+    }
+    bestPitMs = pit;
+  }
+  const pointsTable = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+  const points = pointsTable[bestPos - 1] ?? 0;
+  const strategySummary = sanitizeText(body.strategySummary || '2-Stop Mix', 48);
+
+  return {
+    ok: true,
+    data: {
+      deviceToken,
+      roundIndex,
+      teamName,
+      countryFlag,
+      bestPos,
+      points,
+      totalTimeMs,
+      bestPitMs,
+      strategySummary,
+    },
+  };
+}

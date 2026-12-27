@@ -215,6 +215,84 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     }).then((r) => r.json());
     assert.equal(approve.ok, true);
     assert.equal(approve.balanceTuning.tireWearScale, prop.proposed_tuning.tireWearScale);
+
+    // Friend Duel & 5-Race Private League
+    const createRoom = await fetch(`${baseUrl}/api/fgtm/friends/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'friend_host_12345',
+        mode: 'league',
+        title: 'Sunday Crew Cup',
+        hostTeam: 'Hakan GP',
+        countryFlag: '🇹🇷',
+      }),
+    }).then((r) => r.json());
+    assert.equal(createRoom.ok, true);
+    assert.equal(createRoom.room.roomCode.length, 6);
+    assert.equal(createRoom.room.calendar.length, 5);
+
+    const code = createRoom.room.roomCode;
+    const subHost = await fetch(`${baseUrl}/api/fgtm/friends/rooms/${code}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'friend_host_12345',
+        roundIndex: 0,
+        teamName: 'Hakan GP',
+        countryFlag: '🇹🇷',
+        bestPos: 2,
+        laps: 7,
+        totalTimeMs: 390_000,
+        bestPitMs: 2100,
+        strategySummary: 'S->M Undercut',
+      }),
+    }).then((r) => r.json());
+    assert.equal(subHost.ok, true);
+
+    const subGuest = await fetch(`${baseUrl}/api/fgtm/friends/rooms/${code}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'friend_guest_67890',
+        roundIndex: 0,
+        teamName: 'Mert Racing',
+        countryFlag: '🇹🇷',
+        bestPos: 1,
+        laps: 7,
+        totalTimeMs: 382_000,
+        bestPitMs: 1990,
+        strategySummary: '1-Stop Inter',
+      }),
+    }).then((r) => r.json());
+    assert.equal(subGuest.ok, true);
+    assert.equal(subGuest.rank, 1);
+    assert.equal(subGuest.room.standings.length, 2);
+    assert.equal(subGuest.room.standings[0].totalPoints, 25);
+    assert.equal(subGuest.room.standings[1].totalPoints, 18);
+
+    // Weekly Promotion League
+    const lg = await fetch(`${baseUrl}/api/fgtm/league/me?deviceToken=league_player_111&teamName=Apex%20TR&countryFlag=TR`).then((r) => r.json());
+    assert.equal(lg.ok, true);
+    assert.equal(lg.tier, 0);
+    assert.equal(lg.standings.length, 20);
+    assert.equal(lg.standings.filter((r) => r.zone === 'promote').length, 5);
+    assert.equal(lg.standings.filter((r) => r.zone === 'relegate').length, 5);
+
+    const boosted = await fetch(`${baseUrl}/api/fgtm/league/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceToken: 'league_player_111',
+        teamName: 'Apex TR',
+        countryFlag: 'TR',
+        pointsDelta: 30,
+        bestPos: 1,
+      }),
+    }).then((r) => r.json());
+    assert.equal(boosted.ok, true);
+    assert.equal(boosted.playerPoints, 30);
+    assert.equal(boosted.racesPlayed, 1);
   } finally {
     server.close();
   }

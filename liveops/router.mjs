@@ -198,12 +198,34 @@ export function createLiveOpsRouter(db) {
           packCatalog: PACK_DEFS,
           marketTaxPct: MARKET_TAX_PCT,
           pityThreshold: PITY_THRESHOLD,
-          paddockPassSeason: {
-            id: '2026-S01',
-            titleEn: 'GT WORLD TOUR',
-            titleTr: 'GT DÜNYA TURU',
-            maxTier: 30,
-          },
+          paddockPassSeason: (() => {
+            const now = new Date();
+            const yr = now.getUTCFullYear();
+            const mIdx = now.getUTCMonth();
+            const themes = [
+              ['WINTER TEST SERIES', 'KIŞ TEST SERİSİ'],
+              ['TURBO PRE-SEASON', 'TURBO SEZON ÖNCESİ'],
+              ['SEASON OPENER TOUR', 'SEZON AÇILIŞ TURU'],
+              ['SPRING GRAND PRIX', 'BAHAR GRAND PRIX'],
+              ['MONTE CARLO NIGHTS', 'RİVİERA GECELERİ'],
+              ['SUMMER SPRINT CUP', 'YAZ SPRINT KUPASI'],
+              ['CLASSIC HERITAGE', 'KLASİK MİRAS'],
+              ['HIGH-SPEED CHASE', 'YÜKSEK HIZ TAKİBİ'],
+              ['AUTUMN SHOWDOWN', 'SONBAHAR HESAPLAŞMASI'],
+              ['CHAMPIONSHIP PUSH', 'ŞAMPİYONLUK HAMLESİ'],
+              ['FINAL LAP THRILLER', 'SON TUR HEYECANI'],
+              ['GT WORLD FINALE', 'GT DÜNYA FİNALİ'],
+            ];
+            const [titleEn, titleTr] = themes[mIdx] || themes[0];
+            return {
+              id: `${yr}-${String(mIdx + 1).padStart(2, '0')}`,
+              titleEn,
+              titleTr,
+              maxTier: 30,
+              startsAtIso: new Date(Date.UTC(yr, mIdx, 1, 0, 0, 0, 0)).toISOString(),
+              endsAtIso: new Date(Date.UTC(yr, mIdx + 1, 1, 0, 0, 0, 0)).toISOString(),
+            };
+          })(),
           ai: getAiProviderStatus(),
           source: {
             weekly: weeklyRow?.source ?? 'seed',
@@ -712,12 +734,21 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      if (req.method === 'GET' && pathname === '/api/fgtm/wallet') {
+        const deviceToken = validateDeviceToken(parsedUrl.searchParams.get('deviceToken') || '');
+        if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Missing or invalid deviceToken' }); return true; }
+        const localCoinsHint = Number(parsedUrl.searchParams.get('localCoinsHint') || 900);
+        const inv = await db.getOrInitWalletAndCards({ deviceToken, localCoinsHint });
+        sendJson(res, 200, { ok: true, wallet: inv.wallet });
+        return true;
+      }
+
       if (req.method === 'POST' && pathname === '/api/fgtm/wallet/credit') {
         const body = await readJsonBody(req);
         const deviceToken = validateDeviceToken(body?.deviceToken || '');
         if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
-        if (!checkRateLimit(`wcredit:${deviceToken}`, 20)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
-        const out = await db.creditWalletCoins({ deviceToken, delta: body?.delta });
+        if (!checkRateLimit(`wcredit:${deviceToken}`, 30)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
+        const out = await db.creditWalletCoins({ deviceToken, delta: body?.delta, localCoinsHint: body?.localCoinsHint });
         sendJson(res, 200, { ok: true, ...out });
         return true;
       }
@@ -727,7 +758,7 @@ export function createLiveOpsRouter(db) {
         const deviceToken = validateDeviceToken(body?.deviceToken || '');
         if (!deviceToken) { sendJson(res, 400, { ok: false, error: 'Invalid deviceToken' }); return true; }
         if (!checkRateLimit(`wdebit:${deviceToken}`, 40)) { sendJson(res, 429, { ok: false, error: 'Rate limit exceeded' }); return true; }
-        const out = await db.debitWalletCoins({ deviceToken, delta: body?.delta });
+        const out = await db.debitWalletCoins({ deviceToken, delta: body?.delta, localCoinsHint: body?.localCoinsHint });
         sendJson(res, 200, { ok: true, ...out });
         return true;
       }

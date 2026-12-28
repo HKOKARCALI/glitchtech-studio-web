@@ -1104,15 +1104,15 @@ export function createMemoryDb() {
       const w = ensureMemWallet(deviceToken, localCoinsHint);
       return { wallet: memWalletView(w), cards: memOwnerCards(deviceToken) };
     },
-    async creditWalletCoins({ deviceToken, delta }) {
-      const w = ensureMemWallet(deviceToken);
-      const clean = Math.max(0, Math.min(5000, Math.round(Number(delta) || 0)));
+    async creditWalletCoins({ deviceToken, delta, localCoinsHint = 900 }) {
+      const w = ensureMemWallet(deviceToken, localCoinsHint);
+      const clean = Math.max(0, Math.min(10000, Math.round(Number(delta) || 0)));
       w.coins += clean;
       w.updated_at = new Date().toISOString();
       return { wallet: memWalletView(w) };
     },
-    async debitWalletCoins({ deviceToken, delta }) {
-      const w = ensureMemWallet(deviceToken);
+    async debitWalletCoins({ deviceToken, delta, localCoinsHint = 900 }) {
+      const w = ensureMemWallet(deviceToken, localCoinsHint);
       const clean = Math.max(0, Math.min(25000, Math.round(Number(delta) || 0)));
       w.coins = Math.max(0, w.coins - clean);
       w.updated_at = new Date().toISOString();
@@ -2174,9 +2174,9 @@ export function createPostgresDb(connectionString) {
         client.release();
       }
     },
-    async creditWalletCoins({ deviceToken, delta }) {
-      await this.getOrInitWalletAndCards({ deviceToken });
-      const clean = Math.max(0, Math.min(5000, Math.round(Number(delta) || 0)));
+    async creditWalletCoins({ deviceToken, delta, localCoinsHint = 900 }) {
+      await this.getOrInitWalletAndCards({ deviceToken, localCoinsHint });
+      const clean = Math.max(0, Math.min(10000, Math.round(Number(delta) || 0)));
       const res = await pool.query(
         `UPDATE fgtm_wallets SET coins = coins + $2, updated_at = NOW() WHERE device_token = $1 RETURNING *`,
         [deviceToken, clean]
@@ -2186,8 +2186,8 @@ export function createPostgresDb(connectionString) {
         wallet: { coins: Number(w.coins), pityCounter: Number(w.pity_counter), freePackLastDay: w.free_pack_last_day || '' },
       };
     },
-    async debitWalletCoins({ deviceToken, delta }) {
-      await this.getOrInitWalletAndCards({ deviceToken });
+    async debitWalletCoins({ deviceToken, delta, localCoinsHint = 900 }) {
+      await this.getOrInitWalletAndCards({ deviceToken, localCoinsHint });
       const clean = Math.max(0, Math.min(25000, Math.round(Number(delta) || 0)));
       const res = await pool.query(
         `UPDATE fgtm_wallets SET coins = GREATEST(0, coins - $2), updated_at = NOW() WHERE device_token = $1 RETURNING *`,

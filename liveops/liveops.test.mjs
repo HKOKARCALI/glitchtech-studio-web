@@ -121,6 +121,8 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(cfg.dailyNews.length, 3);
     assert.equal(cfg.dailyDilemmas.length, 3);
     assert.equal(cfg.dailyShopShowcase.length, 3);
+    assert.match(cfg.paddockPassSeason.id, /^\d{4}-\d{2}$/);
+    assert.ok(new Date(cfg.paddockPassSeason.endsAtIso).getTime() > Date.now());
 
     // Weekly Leaderboard
     const sub1 = await fetch(`${baseUrl}/api/fgtm/weekly/submit`, {
@@ -192,14 +194,18 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     }).then((r) => r.json());
     assert.equal(delRes.deleted, true);
 
-    // Wallet credit + debit sync
+    // Wallet GET + credit + debit sync with localCoinsHint initialization
     const wCredit = await fetch(`${baseUrl}/api/fgtm/wallet/credit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_1', delta: 600 }),
+      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_1', delta: 600, localCoinsHint: 2000 }),
     }).then((r) => r.json());
     assert.equal(wCredit.ok, true);
-    const coinsAfterCredit = wCredit.wallet.coins;
+    assert.equal(wCredit.wallet.coins, 2600);
+
+    const wGet = await fetch(`${baseUrl}/api/fgtm/wallet?deviceToken=wallet_qa_sync_1`).then((r) => r.json());
+    assert.equal(wGet.ok, true);
+    assert.equal(wGet.wallet.coins, 2600);
 
     const wDebit = await fetch(`${baseUrl}/api/fgtm/wallet/debit`, {
       method: 'POST',
@@ -207,7 +213,24 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
       body: JSON.stringify({ deviceToken: 'wallet_qa_sync_1', delta: 450 }),
     }).then((r) => r.json());
     assert.equal(wDebit.ok, true);
-    assert.equal(wDebit.wallet.coins, coinsAfterCredit - 450);
+    assert.equal(wDebit.wallet.coins, 2150);
+
+    const wDebitInit = await fetch(`${baseUrl}/api/fgtm/wallet/debit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_2', delta: 100, localCoinsHint: 1800 }),
+    }).then((r) => r.json());
+    assert.equal(wDebitInit.ok, true);
+    assert.equal(wDebitInit.wallet.coins, 1700);
+
+    // Large legitimate credit up to 10000 accepted
+    const wBigCredit = await fetch(`${baseUrl}/api/fgtm/wallet/credit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceToken: 'wallet_qa_sync_2', delta: 6000 }),
+    }).then((r) => r.json());
+    assert.equal(wBigCredit.ok, true);
+    assert.equal(wBigCredit.wallet.coins, 7700);
 
     // Telemetry + Analyst proposal + Approve
     const telRes = await fetch(`${baseUrl}/api/fgtm/telemetry`, {

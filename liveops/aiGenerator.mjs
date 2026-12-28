@@ -1,6 +1,7 @@
 import {
   DEFAULT_BALANCE_TUNING,
   clampBalanceTuning,
+  hasForbiddenTerm,
   validateDailyDilemmas,
   validateDailyNews,
   validateDailyShopShowcase,
@@ -492,7 +493,7 @@ async function callOptionalLlmJson(prompt) {
   if (!geminiKey && !openrouterKey && !openaiKey) return null;
 
   const systemRule =
-    'Return strictly valid JSON only with no markdown fences. Never mention real trademarks, leagues, teams, or drivers (no F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton).';
+    'Return strictly valid JSON only with no markdown fences. Never mention real trademarks, leagues, teams, drivers, or banned branding (no F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex).';
 
   // 1) Primary: Google Gemini API (AI Studio)
   if (geminiKey) {
@@ -618,8 +619,9 @@ export async function generateWeeklyCrisis(weekKey) {
 
   const llm = await callOptionalLlmJson(
     `Generate ONE fictional mobile open-wheel motorsport strategy weekly scenario JSON for week ${weekKey}. ` +
-      `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
-      `trackId must be one of: f1_monza, f1_monaco, f1_spa, f1_silverstone, f1_istanbul, f1_interlagos, f1_yas_marina, apex_gp. ` +
+      `Forbidden words (in ALL fields including titles, taglines, modifiers): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
+      `Keep modifierEn and modifierTr short and punchy (<= 45 chars, complete phrase, never mid-word). ` +
+      `trackId must be one of: f1_monza, f1_monaco, f1_spa, f1_silverstone, f1_istanbul, f1_interlagos, f1_yas_marina. ` +
       `Schema: {"trackId":"...","titleEn":"...","titleTr":"...","taglineEn":"...","taglineTr":"...","modifierEn":"...","modifierTr":"...","laps":8,"p1Grid":5,"p2Grid":9,"rainProbability":0.7,"weatherScript":{"warningAtProgress":0.2,"rainStartProgress":0.35,"rainEndProgress":0.9},"rewards":{"goldCoins":650,"silverCoins":380,"bronzeCoins":220}}.`
   );
   const validLlm = llm ? validateWeeklyCrisis({ ...llm, id: `ai_crisis_${weekKey}` }) : null;
@@ -635,12 +637,12 @@ export async function generateDailyBundle(dayKey) {
   const [llmNews, llmDil] = await Promise.all([
     callOptionalLlmJson(
       `Generate 3 daily fictional motorsport manager news items for ${dayKey} (EN and TR). ` +
-        `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
+        `Forbidden words (including sender, subjects, and bodies): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
         `Keep each body concise (under 140 chars). Return {"dailyNews":[3 items with sender,subjectEn,subjectTr,bodyEn,bodyTr]}.`
     ),
     callOptionalLlmJson(
       `Generate 2 daily fictional motorsport manager press dilemma cards for ${dayKey} (EN and TR). ` +
-        `Forbidden words: F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton. ` +
+        `Forbidden words (including outlet, handle, prompts, choices): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
         `Keep text concise. Return {"dailyDilemmas":[2 items with outlet,handle,promptEn,promptTr,choices:[3 items with id,labelEn,labelTr,resultEn,resultTr,effect:{fundsDeltaUsd,rpDelta,moraleDeltaPct,coinsDelta}]]}.`
     ),
   ]);
@@ -668,13 +670,13 @@ export async function ensureDailyAndWeeklyContent(db, { force = false, now = new
   }
 
   let weeklyRow = await db.getConfig(`weekly:${weekKey}`);
-  if (!weeklyRow || force) {
+  if (!weeklyRow || force || hasForbiddenTerm(weeklyRow.payload)) {
     const gen = await generateWeeklyCrisis(weekKey);
     weeklyRow = await db.setConfig(`weekly:${weekKey}`, gen.payload, gen.source);
   }
 
   let dailyRow = await db.getConfig(`daily:${dayKey}`);
-  if (!dailyRow || force) {
+  if (!dailyRow || force || hasForbiddenTerm(dailyRow.payload)) {
     const gen = await generateDailyBundle(dayKey);
     dailyRow = await db.setConfig(`daily:${dayKey}`, gen.payload, gen.source);
   }

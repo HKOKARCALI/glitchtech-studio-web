@@ -24,6 +24,7 @@ export const DENYLIST_REGEXES = [
   /\bfia\b/i,
   /motorsport\s+manager/i,
   /gliitchtech/i,
+  /\bapex\b/i,
 ];
 
 export const DEFAULT_BALANCE_TUNING = Object.freeze({
@@ -59,6 +60,7 @@ export function hasForbiddenTerm(value, depth = 0) {
   if (typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+      if (k === 'trackId' || k === 'id') continue;
       if (hasForbiddenTerm(k, depth + 1) || hasForbiddenTerm(v, depth + 1)) return true;
     }
   }
@@ -84,8 +86,8 @@ export function validateWeeklyCrisis(spec) {
   const titleTr = sanitizeText(spec.titleTr, 80);
   const taglineEn = sanitizeText(spec.taglineEn, 200);
   const taglineTr = sanitizeText(spec.taglineTr, 200);
-  const modifierEn = sanitizeText(spec.modifierEn, 60);
-  const modifierTr = sanitizeText(spec.modifierTr, 60);
+  const modifierEn = sanitizeText(spec.modifierEn, 120);
+  const modifierTr = sanitizeText(spec.modifierTr, 120);
   if (!titleEn || !taglineEn) return null;
 
   const laps = Math.round(clamp(spec.laps, 3, 15, 8));

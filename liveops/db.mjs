@@ -560,6 +560,7 @@ export function createMemoryDb() {
       if (b.global_points !== a.global_points) return b.global_points - a.global_points;
       if (b.wins !== a.wins) return b.wins - a.wins;
       if (b.podiums !== a.podiums) return b.podiums - a.podiums;
+      if (b.races_played !== a.races_played) return b.races_played - a.races_played;
       const ap = a.best_pit_ms ?? Number.MAX_SAFE_INTEGER;
       const bp = b.best_pit_ms ?? Number.MAX_SAFE_INTEGER;
       if (ap !== bp) return ap - bp;
@@ -1475,6 +1476,36 @@ export function createMemoryDb() {
     async listSupportTickets(limit = 50) {
       return supportTickets.slice(0, limit);
     },
+    async getOpsSummary(weekKey) {
+      let globalActiveRacers = 0;
+      for (const r of globalLeaderboard.values()) {
+        if ((Number(r.races_played) || 0) > 0) globalActiveRacers += 1;
+      }
+      let weeklyPlayers = 0;
+      for (const key of leaderboard.keys()) {
+        if (key.startsWith(`${weekKey}::`)) weeklyPlayers += 1;
+      }
+      const nowMs = Date.now();
+      let activeMarketListings = 0;
+      let activeMarketBids = 0;
+      for (const l of listings.values()) {
+        if (l.status === 'active' && new Date(l.expires_at).getTime() > nowMs) {
+          activeMarketListings += 1;
+          if ((Number(l.bid_count) || 0) > 0) activeMarketBids += 1;
+        }
+      }
+      return {
+        pushDevices: pushTokens.size,
+        openSupportTickets: supportTickets.filter((t) => t.status === 'open').length,
+        totalSupportTickets: supportTickets.length,
+        pendingProposals: proposals.filter((p) => p.status === 'pending').length,
+        globalTotal: globalLeaderboard.size,
+        globalActiveRacers,
+        weeklyPlayers,
+        activeMarketListings,
+        activeMarketBids,
+      };
+    },
     async updateSupportTicketStatus(ticketId, status) {
       const found = supportTickets.find((t) => t.ticketId === ticketId);
       if (!found) return null;
@@ -2047,9 +2078,9 @@ export function createPostgresDb(connectionString) {
       const cap = Math.max(1, Math.min(100, Number(limit) || 100));
       const topRes = await pool.query(
         `SELECT device_token, team_name, country_flag, global_points, wins, podiums, races_played, best_pit_ms, league_tier,
-                ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
+                ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, races_played DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
          FROM fgtm_global_leaderboard
-         ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC
+         ORDER BY global_points DESC, wins DESC, podiums DESC, races_played DESC, best_pit_ms ASC NULLS LAST, updated_at ASC
          LIMIT $1`,
         [cap]
       );
@@ -2073,7 +2104,7 @@ export function createPostgresDb(connectionString) {
         const meRes = await pool.query(
           `SELECT * FROM (
              SELECT device_token, team_name, country_flag, global_points, wins, podiums, races_played, best_pit_ms, league_tier,
-                    ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
+                    ROW_NUMBER() OVER (ORDER BY global_points DESC, wins DESC, podiums DESC, races_played DESC, best_pit_ms ASC NULLS LAST, updated_at ASC) AS rank
              FROM fgtm_global_leaderboard
            ) ranked
            WHERE device_token = $1`,
@@ -2781,6 +2812,27 @@ export function createPostgresDb(connectionString) {
         status: r.status,
         createdAtIso: new Date(r.created_at).toISOString(),
       }));
+    },
+    async getOpsSummary(weekKey) {
+      const [pushRes, supRes, propRes, globRes, wkRes, mktRes] = await Promise.all([
+        pool.query('SELECT COUNT(*)::int AS cnt FROM fgtm_push_tokens'),
+        pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'open')::int AS open_cnt FROM fgtm_support_tickets`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM fgtm_ai_proposals WHERE status = 'pending'`),
+        pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE races_played > 0)::int AS active_cnt FROM fgtm_global_leaderboard`),
+        pool.query('SELECT COUNT(*)::int AS cnt FROM fgtm_weekly_leaderboard WHERE week_key = $1', [weekKey]),
+        pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE bid_count > 0)::int AS bid_cnt FROM fgtm_market_listings WHERE status = 'active' AND expires_at > NOW()`),
+      ]);
+      return {
+        pushDevices: pushRes.rows[0]?.cnt ?? 0,
+        openSupportTickets: supRes.rows[0]?.open_cnt ?? 0,
+        totalSupportTickets: supRes.rows[0]?.total ?? 0,
+        pendingProposals: propRes.rows[0]?.cnt ?? 0,
+        globalTotal: globRes.rows[0]?.total ?? 0,
+        globalActiveRacers: globRes.rows[0]?.active_cnt ?? 0,
+        weeklyPlayers: wkRes.rows[0]?.cnt ?? 0,
+        activeMarketListings: mktRes.rows[0]?.total ?? 0,
+        activeMarketBids: mktRes.rows[0]?.bid_cnt ?? 0,
+      };
     },
     async updateSupportTicketStatus(ticketId, status) {
       const res = await pool.query(

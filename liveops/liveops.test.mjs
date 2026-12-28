@@ -42,7 +42,8 @@ test('guardrails clamp balance tuning and reject trademarked terms', () => {
   });
 
   assert.equal(hasForbiddenTerm({ title: 'Ferrari F1 Showdown' }), true);
-  assert.equal(hasForbiddenTerm({ title: 'Apex Storm Rescue' }), false);
+  assert.equal(hasForbiddenTerm({ title: 'Apex Storm Rescue' }), true);
+  assert.equal(hasForbiddenTerm({ title: 'GT Storm Rescue' }), false);
 
   const rejected = validateWeeklyCrisis({
     trackId: 'f1_monza',
@@ -92,7 +93,7 @@ test('leaderboard sanity check rejects impossible times and pits', () => {
   const good = validateLeaderboardSubmission({
     deviceToken: 'dev_token_123456',
     weekKey: '2026-W52',
-    teamName: 'Apex Crew',
+    teamName: 'GT Crew',
     bestPos: 2,
     laps: 8,
     totalTimeMs: 420_000,
@@ -533,6 +534,33 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     }).then((r) => r.json());
     assert.equal(supResolve.ok, true);
     assert.equal(supResolve.ticket.status, 'resolved');
+
+    // Non-PII aggregate ops summary for daily automation
+    const opsSummary = await fetch(`${baseUrl}/api/fgtm/ops/summary`).then((r) => r.json());
+    assert.equal(opsSummary.ok, true);
+    assert.equal(typeof opsSummary.pushDevices, 'number');
+    assert.equal(opsSummary.openSupportTickets, 0);
+    assert.equal(opsSummary.totalSupportTickets, 1);
+    assert.equal(typeof opsSummary.globalTotal, 'number');
+    assert.equal(typeof opsSummary.globalActiveRacers, 'number');
+    assert.equal(typeof opsSummary.activeMarketListings, 'number');
+
+    // Guardrails: block "Apex" in user-facing AI text while allowing internal trackId/id and longer modifierTr
+    const { hasForbiddenTerm, validateDailyNews, validateWeeklyCrisis } = await import('./guardrails.mjs');
+    assert.equal(hasForbiddenTerm({ id: 'apex_gp', trackId: 'apex_gp', titleEn: 'GT Night Sprint' }), false);
+    assert.equal(hasForbiddenTerm({ sender: 'Apex Racing Chronicle', subjectEn: 'Update' }), true);
+    assert.equal(validateDailyNews([{ sender: 'Global Apex Racing', subjectEn: 'Test', bodyEn: 'Body' }]), null);
+    const longMod = 'Şiddetli sağanak yarış ortasında lastik stratejisini tamamen değiştiriyor ve erken pit avantajı sunuyor';
+    const validCrisis = validateWeeklyCrisis({
+      id: 'ai_crisis_test',
+      trackId: 'f1_spa',
+      titleEn: 'Rain Duel',
+      taglineEn: 'React quickly to rain.',
+      modifierEn: 'Heavy rain mid-race crossover',
+      modifierTr: longMod,
+    });
+    assert.ok(validCrisis);
+    assert.equal(validCrisis.modifierTr, longMod);
   } finally {
     server.close();
   }

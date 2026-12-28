@@ -129,6 +129,53 @@ export const PACK_DEFS = Object.freeze([
 
 export const DEFAULT_ANNOUNCEMENTS = Object.freeze([
   {
+    id: 'v14_global_langs_pitwall',
+    active: true,
+    priority: 140,
+    badgeEn: 'NEW UPDATE • v1.4',
+    badgeTr: 'YENİ GÜNCELLEME • v1.4',
+    badgeEs: 'NUEVA ACTUALIZACIÓN • v1.4',
+    badgePt: 'NOVA ATUALIZAÇÃO • v1.4',
+    titleEn: 'Spanish & Portuguese + Pit Wall Radio Live!',
+    titleTr: 'İspanyolca & Portekizce + Sesli Telsiz Yayında!',
+    titleEs: '¡Español, Portugués y Radio en Vivo!',
+    titlePt: 'Espanhol, Português e Rádio ao Vivo!',
+    bodyEn:
+      'Play in English, Turkish, Spanish, or Brazilian Portuguese! Plus Pit Wall Inbox decisions, Academy Wonderkids, voiced Team Radio orders, and instant rewarded bonus coins.',
+    bodyTr:
+      'İngilizce, Türkçe, İspanyolca ve Portekizce dil desteği! Pit Duvarı Gelen Kutusu, Wonderkid Akademi, sesli Team Radio ve bonus Coin fırsatlarıyla yarış.',
+    bodyEs:
+      '¡Juega en inglés, turco, español o portugués! Incluye Bandeja del Muro, Jóvenes Promesas, radio con voz y monedas extra.',
+    bodyPt:
+      'Jogue em inglês, turco, espanhol ou português brasileiro! Inclui Caixa do Pit Wall, Jovens Talentos, rádio com voz e moedas bônus.',
+    highlightsEn: [
+      'Full EN / TR / ES / PT localization across every screen',
+      'Pit Wall Inbox decisions & Academy Wonderkid scouting',
+      'Voiced Team Radio orders & faster Card Market rewards',
+    ],
+    highlightsTr: [
+      'Tüm ekranlarda tam EN / TR / ES / PT dil desteği',
+      'Pit Duvarı Gelen Kutusu kararları ve Wonderkid keşfi',
+      'Sesli Team Radio emirleri ve Kart Pazarı bonusları',
+    ],
+    highlightsEs: [
+      'Traducción completa EN / TR / ES / PT en todo el juego',
+      'Bandeja del Muro y ojeo de jóvenes promesas',
+      'Radio con voz, órdenes de equipo y monedas bonus',
+    ],
+    highlightsPt: [
+      'Tradução completa EN / TR / ES / PT em todas as telas',
+      'Decisões do Pit Wall e olheiros de jovens talentos',
+      'Rádio com voz, ordens de equipe e moedas bônus',
+    ],
+    ctaLabelEn: 'EXPLORE NOW',
+    ctaLabelTr: 'HEMEN KEŞFET',
+    ctaLabelEs: 'EXPLORAR AHORA',
+    ctaLabelPt: 'EXPLORAR AGORA',
+    ctaTarget: 'cards',
+    expiresAtIso: '2027-06-01T00:00:00.000Z',
+  },
+  {
     id: 'v12_cards_market_launch',
     active: true,
     priority: 100,

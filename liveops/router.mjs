@@ -142,6 +142,29 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      // GET /api/fgtm/ops/summary (non-PII aggregate metrics for daily monitoring)
+      if (req.method === 'GET' && pathname === '/api/fgtm/ops/summary') {
+        const weekKey = getIsoWeekKey();
+        let dbStatus = 'disconnected';
+        let summary = null;
+        try {
+          await db.ping();
+          dbStatus = db.mode === 'postgres' ? 'connected' : 'memory';
+          summary = await db.getOpsSummary(weekKey);
+        } catch {
+          dbStatus = 'error';
+        }
+        sendJson(res, dbStatus === 'error' ? 500 : 200, {
+          ok: dbStatus !== 'error',
+          db: dbStatus,
+          ai: getAiProviderStatus(),
+          weekKey,
+          dayKey: getUtcDayKey(),
+          ...(summary ?? {}),
+        });
+        return true;
+      }
+
       // GET /api/fgtm/config
       if (req.method === 'GET' && pathname === '/api/fgtm/config') {
         const now = new Date();

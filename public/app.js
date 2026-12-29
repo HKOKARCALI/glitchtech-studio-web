@@ -9,7 +9,7 @@
 
   const CAT_LABELS = {
     all: { en: 'All', tr: 'Tümü' },
-    featured: { en: 'Featured 2026', tr: 'Öne Çıkanlar' },
+    featured: { en: 'Featured Hits', tr: 'Öne Çıkanlar' },
     racing: { en: 'Racing & Drift', tr: 'Yarış & Drift' },
     puzzle: { en: 'Puzzle & Board', tr: 'Bulmaca & Masa' },
     action: { en: 'Action & Escape', tr: 'Aksiyon & Kaçış' },
@@ -97,7 +97,10 @@
       .map((g) => {
         const genre = lang === 'tr' ? g.genreTr : g.genreEn;
         const desc = lang === 'tr' ? g.descTr : g.descEn;
-        const tags = [`<span class="tag">${esc(genre)}</span>`];
+        const badge = lang === 'tr' ? g.badgeTr : g.badgeEn;
+        const tags = [];
+        if (badge) tags.push(`<span class="tag tag-gold">${esc(badge)}</span>`);
+        tags.push(`<span class="tag">${esc(genre)}</span>`);
         if (g.iosUrl) tags.push('<span class="tag tag-amber tag-ios">iOS</span>');
         if (g.androidUrl) tags.push('<span class="tag tag-cyan tag-android">Android</span>');
 

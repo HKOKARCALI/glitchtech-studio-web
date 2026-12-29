@@ -4,12 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GlitchTech Studio — Independent Mobile Game Studio</title>
-  <meta name="description" content="Official home of GlitchTech Studio. Play Formula GT Manager, Cozy Mahjong, Velvet Rivals, Screw Jam, and İsim Şehir on iOS and Android." />
+  <meta name="description" content="Official home of GlitchTech Studio. Explore all 37 published mobile games and apps across iOS App Store and Google Play, including Formula GT Manager, Cozy Mahjong, Screw Jam, Math Bridge 3D, Velvet Rivals, and İsim Şehir." />
   <link rel="canonical" href="https://glitchtech.studio/" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="GlitchTech Studio — Independent Mobile Game Studio" />
-  <meta property="og:description" content="Official home of GlitchTech Studio. Play Formula GT Manager, Cozy Mahjong, Velvet Rivals, Screw Jam, and İsim Şehir on iOS and Android." />
+  <meta property="og:description" content="Explore all 37 published GlitchTech Studio games and apps across iOS (31) and Android (11), including Formula GT Manager, Cozy Mahjong, Screw Jam, and Math Bridge 3D." />
   <meta property="og:image" content="https://glitchtech.studio/assets/fgtm/feature.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -71,8 +71,8 @@
           </a>
         </div>
         <div class="hero-stats">
-          <div><div class="stat-num">5</div><div class="stat-label"><span data-lang-en>Live Store Titles</span><span data-lang-tr>Yayındaki Oyun</span></div></div>
-          <div><div class="stat-num">iOS & Android</div><div class="stat-label"><span data-lang-en>Cross-Platform</span><span data-lang-tr>Çapraz Platform</span></div></div>
+          <div><div class="stat-num">37</div><div class="stat-label"><span data-lang-en>Live Games &amp; Apps</span><span data-lang-tr>Yayındaki Oyun &amp; Uygulama</span></div></div>
+          <div><div class="stat-num">31 iOS • 11 Android</div><div class="stat-label"><span data-lang-en>Cross-Platform</span><span data-lang-tr>Çapraz Platform</span></div></div>
           <div><div class="stat-num">170+</div><div class="stat-label"><span data-lang-en>Countries Available</span><span data-lang-tr>Ülkede Yayında</span></div></div>
         </div>
       </div>
@@ -106,91 +106,37 @@
 
   <section class="section" id="games">
     <div class="container">
-      <div class="section-head">
-        <h2><span data-lang-en>More Published Games</span><span data-lang-tr>Diğer Yayındaki Oyunlarımız</span></h2>
-        <p><span data-lang-en>Direct links to the rest of the GlitchTech Studio catalog on Google Play.</span><span data-lang-tr>GlitchTech Studio'nun Google Play'deki diğer oyunlarının resmi bağlantıları.</span></p>
+      <div class="section-head section-head-row">
+        <div>
+          <h2><span data-lang-en>Our Games &amp; Apps</span><span data-lang-tr>Tüm Oyunlarımız ve Uygulamalarımız</span></h2>
+          <p><span data-lang-en>Browse all 37 live GlitchTech Studio titles across the App Store and Google Play.</span><span data-lang-tr>App Store ve Google Play'de yayındaki 37 GlitchTech Studio oyun ve uygulamasının tamamını keşfet.</span></p>
+        </div>
+        <div class="store-strip">
+          <a class="btn btn-secondary btn-sm" href="https://apps.apple.com/developer/id820914768" target="_blank" rel="noopener">App Store (31)</a>
+          <a class="btn btn-secondary btn-sm" href="https://play.google.com/store/apps/dev?id=8762379249325931285" target="_blank" rel="noopener">Google Play (11)</a>
+        </div>
       </div>
-      <div class="games-grid">
-        <article class="game-card">
-          <div class="game-top">
-            <img class="game-icon" src="/assets/icons/cozy-mahjong.png" alt="Cozy Mahjong: Tile Match" />
-            <div class="game-meta">
-              <h3>Cozy Mahjong: Tile Match</h3>
-              <div class="game-tags">
-                <span class="tag">Puzzle</span>
-                <span class="tag tag-cyan">Android</span>
-              </div>
-            </div>
-          </div>
-          <p class="game-desc">
-            <span data-lang-en>A warm, tactile tile-matching puzzle game crafted for calm focus, daily boards, and satisfying wooden click combos.</span>
-            <span data-lang-tr>Sıcak ahşap atmosferi, günlük tahtalar ve rahatlatıcı kombo hissiyle modern bir mahjong eşleştirme bulmacası.</span>
-          </p>
-          <div class="game-actions">
-            <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.glitchtech.cozymahjong" target="_blank" rel="noopener">Google Play</a>
-          </div>
-        </article>
 
-        <article class="game-card">
-          <div class="game-top">
-            <img class="game-icon" src="/assets/icons/velvet-rivals.jpg" alt="Velvet Rivals: Poker Duel" />
-            <div class="game-meta">
-              <h3>Velvet Rivals: Poker Duel</h3>
-              <div class="game-tags">
-                <span class="tag">Card & Strategy</span>
-                <span class="tag tag-cyan">Android</span>
-              </div>
-            </div>
+      <div class="catalog-controls">
+        <div class="filter-pills" id="catFilters" role="group" aria-label="Categories"></div>
+        <div class="catalog-controls-right">
+          <div class="platform-pills" role="group" aria-label="Platforms">
+            <button type="button" class="filter-pill active" data-platform="all" aria-pressed="true"><span data-lang-en>All</span><span data-lang-tr>Tümü</span></button>
+            <button type="button" class="filter-pill" data-platform="ios" aria-pressed="false">iOS</button>
+            <button type="button" class="filter-pill" data-platform="android" aria-pressed="false">Android</button>
           </div>
-          <p class="game-desc">
-            <span data-lang-en>Fast head-to-head poker duels where timing, bluffs, and sharp reads decide every round in stylish lounge tables.</span>
-            <span data-lang-tr>Zamanlama, blöf ve doğru hamlelerin her eli belirlediği hızlı bire bir poker düello oyunu.</span>
-          </p>
-          <div class="game-actions">
-            <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.velvetrivals.game" target="_blank" rel="noopener">Google Play</a>
-          </div>
-        </article>
-
-        <article class="game-card">
-          <div class="game-top">
-            <img class="game-icon" src="/assets/icons/screw-jam.png" alt="Screw Jam: Bolts Sort Puzzle" />
-            <div class="game-meta">
-              <h3>Screw Jam: Bolts Sort Puzzle</h3>
-              <div class="game-tags">
-                <span class="tag">Logic Puzzle</span>
-                <span class="tag tag-cyan">Android</span>
-              </div>
-            </div>
-          </div>
-          <p class="game-desc">
-            <span data-lang-en>Unscrew, sort, and clear layered mechanical boards with clever color-matching logic across bite-sized challenges.</span>
-            <span data-lang-tr>Katmanlı mekanik tahtaları renk eşleştirme mantığıyla sök, sırala ve temizle.</span>
-          </p>
-          <div class="game-actions">
-            <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.glitchtech.screwjam" target="_blank" rel="noopener">Google Play</a>
-          </div>
-        </article>
-
-        <article class="game-card">
-          <div class="game-top">
-            <img class="game-icon" src="/assets/icons/isim-sehir.png" alt="İsim Şehir Kelime Oyunu" />
-            <div class="game-meta">
-              <h3>İsim Şehir Kelime Oyunu</h3>
-              <div class="game-tags">
-                <span class="tag">Word Game</span>
-                <span class="tag tag-cyan">Android</span>
-              </div>
-            </div>
-          </div>
-          <p class="game-desc">
-            <span data-lang-en>The classic Turkish word game reimagined for mobile with rapid rounds, smart scoring, and rich category variety.</span>
-            <span data-lang-tr>Klasik İsim Şehir kelime oyununun hızlı turlar ve zengin kategorilerle yenilenmiş mobil deneyimi.</span>
-          </p>
-          <div class="game-actions">
-            <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.glitchtech.isimsehiroyunu" target="_blank" rel="noopener">Google Play</a>
-          </div>
-        </article>
+          <input type="search" id="gamesSearch" class="catalog-search" placeholder="Search games or genres..." aria-label="Search games or genres" />
+        </div>
       </div>
+
+      <div class="games-meta-bar">
+        <span id="gamesCount">Showing 37 of 37 titles</span>
+      </div>
+
+      <div class="games-grid" id="gamesGrid"></div>
+      <noscript>
+        <p style="color:#94a3b8;margin-top:16px;">Enable JavaScript to filter all 37 titles, or browse directly on <a href="https://apps.apple.com/developer/id820914768" style="color:#38bdf8;text-decoration:underline;">App Store (31)</a> and <a href="https://play.google.com/store/apps/dev?id=8762379249325931285" style="color:#38bdf8;text-decoration:underline;">Google Play (11)</a>.</p>
+      </noscript>
     </div>
   </section>
 
@@ -244,9 +190,11 @@
         <ul>
           <li><a href="/formula-gt-manager">Formula GT Manager</a></li>
           <li><a href="https://play.google.com/store/apps/details?id=com.glitchtech.cozymahjong" target="_blank" rel="noopener">Cozy Mahjong: Tile Match</a></li>
-          <li><a href="https://play.google.com/store/apps/details?id=com.velvetrivals.game" target="_blank" rel="noopener">Velvet Rivals: Poker Duel</a></li>
           <li><a href="https://play.google.com/store/apps/details?id=com.glitchtech.screwjam" target="_blank" rel="noopener">Screw Jam: Bolts Sort Puzzle</a></li>
+          <li><a href="https://play.google.com/store/apps/details?id=com.glitchtech.mathbridge" target="_blank" rel="noopener">Math Bridge: Times Tables 3D</a></li>
+          <li><a href="https://play.google.com/store/apps/details?id=com.velvetrivals.game" target="_blank" rel="noopener">Velvet Rivals: Poker Duel</a></li>
           <li><a href="https://play.google.com/store/apps/details?id=com.glitchtech.isimsehiroyunu" target="_blank" rel="noopener">İsim Şehir Kelime Oyunu</a></li>
+          <li><a href="/#games"><span data-lang-en>All 37 Titles →</span><span data-lang-tr>Tüm 37 Oyun →</span></a></li>
         </ul>
       </div>
       <div>
@@ -272,6 +220,7 @@
     </div>
   </div>
 </footer>
+<script src="/games-data.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -234,10 +234,11 @@
                 <div class="card-item">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                     <strong style="font-size:12px;">Proposal #${esc(p.id)} • ${esc(p.status.toUpperCase())}</strong>
-                    ${p.status === 'pending' ? `<button class="btn-adm btn-green" onclick="approveProposal(${p.id})">APPROVE</button>` : ''}
+                    ${p.status === 'pending' ? `<div style="display:flex;gap:6px;"><button class="btn-adm btn-green" onclick="approveProposal(${p.id})">APPROVE</button><button class="btn-adm btn-red" onclick="rejectProposal(${p.id})">REJECT</button></div>` : ''}
                   </div>
                   <p style="font-size:11px;color:#cbd5e1;margin:6px 0;">${esc(p.summary)}</p>
                   <code style="font-size:10px;color:#7dd3fc;">${esc(JSON.stringify(p.proposed_tuning))}</code>
+                  ${p.metrics ? `<div style="font-size:10px;color:#94a3b8;margin-top:4px;">Metrics: ${esc(JSON.stringify(p.metrics))}</div>` : ''}
                 </div>
               `).join('')
               : '<small style="color:#94a3b8;">No proposals yet. Click RUN AI LIVEOPS NOW.</small>';
@@ -318,6 +319,18 @@
       const json = await res.json();
       if (!res.ok) { setToast(json.error || 'Approve failed', true); return; }
       setToast(`Proposal #${id} approved and live!`);
+      await refreshAll();
+    }
+
+    async function rejectProposal(id) {
+      const key = keyInput.value.trim();
+      const res = await fetch(`/api/fgtm/admin/proposals/${id}/reject`, {
+        method: 'POST',
+        headers: { 'x-admin-key': key },
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Reject failed', true); return; }
+      setToast(`Proposal #${id} rejected.`);
       await refreshAll();
     }
 

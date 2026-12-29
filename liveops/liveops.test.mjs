@@ -257,6 +257,17 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(approve.ok, true);
     assert.equal(approve.balanceTuning.tireWearScale, prop.proposed_tuning.tireWearScale);
 
+    // Reject proposal leaves balance_tuning unchanged
+    const prop2 = await runTelemetryAnalyst(db);
+    const reject = await fetch(`${baseUrl}/api/fgtm/admin/proposals/${prop2.id}/reject`, {
+      method: 'POST',
+      headers: { 'x-admin-key': 'test-secret-admin-key' },
+    }).then((r) => r.json());
+    assert.equal(reject.ok, true);
+    assert.equal(reject.proposal.status, 'rejected');
+    const cfgAfterReject = await fetch(`${baseUrl}/api/fgtm/config`).then((r) => r.json());
+    assert.equal(cfgAfterReject.balanceTuning.tireWearScale, prop.proposed_tuning.tireWearScale);
+
     // Friend Duel & 5-Race Private League
     const createRoom = await fetch(`${baseUrl}/api/fgtm/friends/rooms`, {
       method: 'POST',
@@ -568,11 +579,21 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(typeof opsSummary.globalActiveRacers, 'number');
     assert.equal(typeof opsSummary.activeMarketListings, 'number');
 
-    // Guardrails: block "Apex" in user-facing AI text while allowing internal trackId/id and longer modifierTr
-    const { hasForbiddenTerm, validateDailyNews, validateWeeklyCrisis } = await import('./guardrails.mjs');
+    // Guardrails: block "Apex" (including compound handles/outlets) in user-facing AI text while allowing internal trackId/id and longer modifierTr
+    const { hasForbiddenTerm, validateDailyNews, validateDailyDilemmas, validateWeeklyCrisis } = await import('./guardrails.mjs');
     assert.equal(hasForbiddenTerm({ id: 'apex_gp', trackId: 'apex_gp', titleEn: 'GT Night Sprint' }), false);
     assert.equal(hasForbiddenTerm({ sender: 'Apex Racing Chronicle', subjectEn: 'Update' }), true);
+    assert.equal(hasForbiddenTerm({ handle: '@apex_insider', outlet: 'ApexInsider' }), true);
     assert.equal(validateDailyNews([{ sender: 'Global Apex Racing', subjectEn: 'Test', bodyEn: 'Body' }]), null);
+    assert.equal(validateDailyDilemmas([{
+      outlet: 'ApexInsider',
+      handle: '@apex_insider',
+      promptEn: 'Sponsor prompt',
+      choices: [
+        { labelEn: 'Yes', resultEn: 'Done', effect: {} },
+        { labelEn: 'No', resultEn: 'Skipped', effect: {} },
+      ],
+    }]), null);
     const longMod = 'Şiddetli sağanak yarış ortasında lastik stratejisini tamamen değiştiriyor ve erken pit avantajı sunuyor';
     const validCrisis = validateWeeklyCrisis({
       id: 'ai_crisis_test',

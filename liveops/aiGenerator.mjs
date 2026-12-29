@@ -119,8 +119,8 @@ export const WEEKLY_CRISIS_POOL = [
     rewards: { goldCoins: 600, silverCoins: 350, bronzeCoins: 200 },
   },
   {
-    id: 'crisis_apex_gp_lights',
-    trackId: 'apex_gp',
+    id: 'crisis_gt_floodlight',
+    trackId: 'f1_yas_marina',
     titleEn: 'GT Floodlight Showdown',
     titleTr: 'GT Projektör Kapışması',
     taglineEn: 'Fast stadium layout with surprise clouds — balance ERS attack and tire life.',
@@ -620,7 +620,7 @@ export async function generateWeeklyCrisis(weekKey) {
   const llm = await callOptionalLlmJson(
     `Generate ONE fictional mobile open-wheel motorsport strategy weekly scenario JSON for week ${weekKey}. ` +
       `Forbidden words (in ALL fields including titles, taglines, modifiers): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
-      `Keep modifierEn and modifierTr short and punchy (<= 45 chars, complete phrase, never mid-word). ` +
+      `Keep modifierEn and modifierTr short and punchy (<= 60 chars, complete phrase, never cut mid-word or trailing verb stem). ` +
       `trackId must be one of: f1_monza, f1_monaco, f1_spa, f1_silverstone, f1_istanbul, f1_interlagos, f1_yas_marina. ` +
       `Schema: {"trackId":"...","titleEn":"...","titleTr":"...","taglineEn":"...","taglineTr":"...","modifierEn":"...","modifierTr":"...","laps":8,"p1Grid":5,"p2Grid":9,"rainProbability":0.7,"weatherScript":{"warningAtProgress":0.2,"rainStartProgress":0.35,"rainEndProgress":0.9},"rewards":{"goldCoins":650,"silverCoins":380,"bronzeCoins":220}}.`
   );
@@ -660,6 +660,16 @@ export async function generateDailyBundle(dayKey) {
   };
 }
 
+function isStaleOrInvalidWeekly(payload) {
+  if (!payload || typeof payload !== 'object') return true;
+  if (hasForbiddenTerm(payload)) return true;
+  if (payload.trackId === 'apex_gp') return true;
+  if (typeof payload.modifierTr !== 'string') return true;
+  const modTr = payload.modifierTr.trim();
+  if (modTr.length < 4 || /değişti$/i.test(modTr)) return true;
+  return false;
+}
+
 export async function ensureDailyAndWeeklyContent(db, { force = false, now = new Date() } = {}) {
   const weekKey = getIsoWeekKey(now);
   const dayKey = getUtcDayKey(now);
@@ -670,7 +680,7 @@ export async function ensureDailyAndWeeklyContent(db, { force = false, now = new
   }
 
   let weeklyRow = await db.getConfig(`weekly:${weekKey}`);
-  if (!weeklyRow || force || hasForbiddenTerm(weeklyRow.payload)) {
+  if (!weeklyRow || force || isStaleOrInvalidWeekly(weeklyRow.payload)) {
     const gen = await generateWeeklyCrisis(weekKey);
     weeklyRow = await db.setConfig(`weekly:${weekKey}`, gen.payload, gen.source);
   }

@@ -24,7 +24,7 @@ export const DENYLIST_REGEXES = [
   /\bfia\b/i,
   /motorsport\s+manager/i,
   /gliitchtech/i,
-  /\bapex\b/i,
+  /apex/i,
 ];
 
 export const DEFAULT_BALANCE_TUNING = Object.freeze({

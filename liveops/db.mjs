@@ -773,6 +773,13 @@ export function createMemoryDb() {
       row.applied_at = new Date().toISOString();
       return row;
     },
+    async markProposalRejected(id) {
+      const row = proposals.find((p) => p.id === Number(id));
+      if (!row) return null;
+      row.status = 'rejected';
+      row.applied_at = new Date().toISOString();
+      return row;
+    },
     async createFriendRoom({ roomCode, mode, title, hostToken, hostTeam, calendar }) {
       const row = {
         room_code: roomCode,
@@ -1791,6 +1798,16 @@ export function createPostgresDb(connectionString) {
       const res = await pool.query(
         `UPDATE fgtm_ai_proposals
          SET status = 'applied', applied_at = NOW()
+         WHERE id = $1
+         RETURNING id, summary, proposed_tuning, metrics, status, created_at, applied_at`,
+        [Number(id)]
+      );
+      return res.rows[0] ?? null;
+    },
+    async markProposalRejected(id) {
+      const res = await pool.query(
+        `UPDATE fgtm_ai_proposals
+         SET status = 'rejected', applied_at = NOW()
          WHERE id = $1
          RETURNING id, summary, proposed_tuning, metrics, status, created_at, applied_at`,
         [Number(id)]

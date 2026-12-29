@@ -1052,6 +1052,19 @@ export function createLiveOpsRouter(db) {
           sendJson(res, 200, { ok: true, proposal: updated, balanceTuning: clamped });
           return true;
         }
+
+        const rejectMatch = pathname.match(/^\/api\/fgtm\/admin\/proposals\/(\d+)\/reject$/);
+        if (req.method === 'POST' && rejectMatch) {
+          const id = Number(rejectMatch[1]);
+          const proposal = await db.getProposalById(id);
+          if (!proposal) {
+            sendJson(res, 404, { ok: false, error: 'Proposal not found' });
+            return true;
+          }
+          const updated = await db.markProposalRejected(id);
+          sendJson(res, 200, { ok: true, proposal: updated });
+          return true;
+        }
       }
 
       sendJson(res, 404, { ok: false, error: 'Not found' });

@@ -13,7 +13,7 @@ window.GLITCHTECH_GAMES = [
     descTr: 'v3.1 ile yenilenen en iyi oyunumuz: 60 zorlu 3D bölüm, 60 FPS izometrik motor, Hamle Geri Alma, Düşme Kurtarma ve Etkileşimli İpucu Rehberi.',
     iosUrl: 'https://apps.apple.com/app/id889885099',
     androidUrl: '',
-    detailsUrl: '',
+    detailsUrl: '/bloxorz-hd',
   },
   {
     id: 'formula-gt-manager',

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createLiveOpsDb } from './liveops/db.mjs';
 import { createLiveOpsRouter } from './liveops/router.mjs';
 import { ensureDailyAndWeeklyContent, runTelemetryAnalyst } from './liveops/aiGenerator.mjs';
+import { createCrossPromoDb } from './crosspromo/db.mjs';
+import { createCrossPromoRouter } from './crosspromo/router.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,8 +16,16 @@ const HOST = '0.0.0.0';
 
 const liveOpsDb = createLiveOpsDb();
 const handleLiveOpsRequest = createLiveOpsRouter(liveOpsDb);
+const crossPromoDb = createCrossPromoDb();
+const handleCrossPromoRequest = createCrossPromoRouter(crossPromoDb);
 
 async function initLiveOps() {
+  try {
+    await crossPromoDb.init();
+    console.log(`[crosspromo] initialized (mode=${crossPromoDb.mode})`);
+  } catch (err) {
+    console.error('[crosspromo] init warning (server stays up):', err?.message || err);
+  }
   try {
     await liveOpsDb.init();
     await ensureDailyAndWeeklyContent(liveOpsDb);
@@ -60,6 +70,10 @@ const ROUTE_FILES = {
   '/formula-gt-manager.html': 'formula-gt-manager.html',
   '/admin': 'admin.html',
   '/admin.html': 'admin.html',
+  '/promo-admin': 'promo-admin.html',
+  '/promo-admin.html': 'promo-admin.html',
+  '/cross-promo': 'promo-admin.html',
+  '/cross-promo-admin': 'promo-admin.html',
   '/privacy': 'privacy.html',
   '/privacy.html': 'privacy.html',
   '/terms': 'terms.html',
@@ -121,6 +135,16 @@ const server = http.createServer((req, res) => {
     return;
   }
   const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if (parsed.pathname.startsWith('/api/promo')) {
+    handleCrossPromoRequest(req, res, parsed).catch((err) => {
+      console.error('[crosspromo] unhandled:', err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Internal server error' }));
+      }
+    });
+    return;
+  }
   if (parsed.pathname.startsWith('/api/fgtm')) {
     handleLiveOpsRequest(req, res, parsed).catch((err) => {
       console.error('[fgtm-liveops] unhandled:', err);
@@ -151,7 +175,7 @@ const server = http.createServer((req, res) => {
   if (ROUTE_FILES[pathname]) {
     const rel = ROUTE_FILES[pathname];
     const target = path.resolve(PUBLIC_DIR, rel);
-    if (rel === 'admin.html') {
+    if (rel === 'admin.html' || rel === 'promo-admin.html') {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
     const cache = rel === 'app-ads.txt' ? 'public, max-age=3600' : rel.endsWith('.html') ? 'no-cache' : 'public, max-age=3600';

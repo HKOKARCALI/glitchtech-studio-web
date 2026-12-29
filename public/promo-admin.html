@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Cross-Promo Admin — GlitchTech Studio</title>
+  <link rel="icon" href="/favicon.svg" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: rgba(15, 23, 42, 0.92);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --gold: #f59e0b;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --kids: #a78bfa;
+      --kids-bg: rgba(139, 92, 246, 0.16);
+      --gen: #38bdf8;
+      --gen-bg: rgba(56, 189, 248, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #111d38 0%, var(--bg) 52%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 22px 18px 80px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .brand-kicker { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; color: var(--cyan); }
+    h1 { margin: 2px 0 0; font-size: 24px; letter-spacing: -0.02em; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .pill {
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: rgba(2, 6, 23, 0.7); color: #cbd5e1;
+    }
+    .pill-kids { border-color: rgba(167, 139, 250, 0.55); color: #ddd6fe; background: var(--kids-bg); }
+    .pill-gen { border-color: rgba(56, 189, 248, 0.5); color: #bae6fd; background: var(--gen-bg); }
+    .pill-ok { border-color: rgba(34, 197, 94, 0.55); color: #86efac; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .input, select, textarea {
+      background: #0b1222; border: 1px solid rgba(148, 163, 184, 0.32); color: var(--text);
+      padding: 9px 11px; border-radius: 9px; font-size: 13px; font-family: inherit;
+    }
+    .input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cyan); }
+    .btn {
+      padding: 9px 14px; border-radius: 9px; border: none; font-weight: 800; font-size: 12px;
+      cursor: pointer; letter-spacing: 0.02em; text-decoration: none; display: inline-flex;
+      align-items: center; gap: 6px; transition: filter 0.12s ease, transform 0.06s ease;
+    }
+    .btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #eab308); color: #0f172a; }
+    .btn-slate { background: #1e293b; color: #f8fafc; border: 1px solid var(--border); }
+    .btn-green { background: #22c55e; color: #052e16; }
+    .btn-red { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .btn-sm { padding: 5px 9px; font-size: 11px; border-radius: 7px; }
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 90; max-width: 380px;
+      padding: 11px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+      background: #0f172a; border: 1px solid rgba(34, 197, 94, 0.55); color: #86efac;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); display: none;
+    }
+    #toast.err { border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; }
+
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 16px;
+      border-bottom: 1px solid var(--border); padding-bottom: 12px;
+    }
+    .tab-btn {
+      background: rgba(15, 23, 42, 0.7); color: #cbd5e1; border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(245, 158, 11, 0.2));
+      border-color: var(--gold); color: #fff;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .panel h2 {
+      margin: 0 0 10px; font-size: 14px; letter-spacing: 0.05em; text-transform: uppercase;
+      color: var(--gold); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .filter-pill {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 800;
+      border: 1px solid var(--border); background: #0b1222; color: #cbd5e1; cursor: pointer;
+    }
+    .filter-pill.active { background: #1e293b; border-color: var(--cyan); color: #fff; }
+
+    .matrix-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+    table.matrix { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 720px; }
+    table.matrix th, table.matrix td {
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      border-right: 1px solid rgba(148, 163, 184, 0.08);
+      padding: 10px 8px; text-align: center; vertical-align: middle;
+    }
+    table.matrix th { background: rgba(2, 6, 23, 0.85); color: #cbd5e1; font-weight: 800; }
+    table.matrix td.row-head, table.matrix th.row-head {
+      text-align: left; min-width: 220px; position: sticky; left: 0;
+      background: #0d1527; z-index: 2; padding-left: 12px;
+    }
+    .game-mini { display: flex; align-items: center; gap: 8px; }
+    .game-mini img { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; background: #1e293b; flex-shrink: 0; }
+    .col-head-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .col-head-wrap img { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; background: #1e293b; }
+    .cell-self { background: rgba(148, 163, 184, 0.06); color: #475569; font-weight: 800; }
+    .cell-locked {
+      background: repeating-linear-gradient(45deg, rgba(139,92,246,0.06), rgba(139,92,246,0.06) 6px, rgba(2,6,23,0.4) 6px, rgba(2,6,23,0.4) 12px);
+      color: #a78bfa; font-size: 11px; font-weight: 700;
+    }
+    .cell-on { background: rgba(34, 197, 94, 0.12); }
+    .cell-controls { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .toggle-chk { width: 19px; height: 19px; accent-color: #22c55e; cursor: pointer; }
+    .weight-tag { font-size: 10px; color: #fde047; font-weight: 800; }
+
+    .catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+    .game-card {
+      background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .game-card-top { display: flex; gap: 10px; align-items: center; }
+    .game-card-top img { width: 50px; height: 50px; border-radius: 12px; object-fit: cover; background: #1e293b; flex-shrink: 0; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .preview-grid { display: grid; grid-template-columns: minmax(280px, 370px) 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .preview-grid { grid-template-columns: 1fr; } }
+    .phone-frame {
+      background: #020617; border: 3px solid #334155; border-radius: 28px; padding: 18px 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .promo-card-mock {
+      background: linear-gradient(155deg, #1b2a4a 0%, #0e172a 100%);
+      border: 2px solid rgba(56, 189, 248, 0.4); border-radius: 20px; padding: 16px;
+      text-align: center;
+    }
+    .promo-card-mock.kids {
+      background: linear-gradient(155deg, #253b6e 0%, #142244 100%);
+      border-color: rgba(167, 139, 250, 0.6);
+    }
+    .promo-badge {
+      display: inline-block; font-size: 10px; font-weight: 900; padding: 3px 9px; border-radius: 999px;
+      background: rgba(245, 158, 11, 0.22); border: 1px solid #f59e0b; color: #fde047; margin-bottom: 10px;
+    }
+    .promo-card-mock img { width: 78px; height: 78px; border-radius: 18px; object-fit: cover; margin: 0 auto 10px; display: block; box-shadow: 0 8px 20px rgba(0,0,0,0.45); }
+    .promo-card-mock h3 { margin: 0 0 6px; font-size: 19px; color: #fff; }
+    .promo-card-mock p { margin: 0 0 14px; font-size: 13px; color: #cbd5e1; line-height: 1.4; }
+    .promo-cta {
+      width: 100%; padding: 12px; border-radius: 14px; border: none; font-weight: 900; font-size: 14px;
+      background: linear-gradient(135deg, #22c55e, #16a34a); color: #052e16; cursor: pointer;
+    }
+    pre.code-box {
+      background: #020617; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      overflow-x: auto; font-size: 11.5px; line-height: 1.5; color: #bae6fd; margin: 6px 0 12px;
+    }
+    table.stats { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.stats th, table.stats td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(148,163,184,0.14); }
+    table.stats th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(5px);
+      display: none; align-items: center; justify-content: center; padding: 18px; z-index: 80;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 520px; background: #0f172a; border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .chk-group { display: flex; flex-wrap: wrap; gap: 10px; }
+    .chk-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+      background: #0b1222; border: 1px solid var(--border); font-size: 12px; cursor: pointer;
+    }
+    .lock-banner {
+      background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 12px; padding: 18px; text-align: center; margin-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <div class="brand-kicker">GLITCHTECH STUDIO • CROSS-PROMO &amp; HOUSE ADS</div>
+        <h1>Stüdyo Oyun Ağı Kontrol Paneli</h1>
+        <div class="badges" id="statusBadges">
+          <span class="pill">Yükleniyor...</span>
+        </div>
+      </div>
+      <div class="controls">
+        <a href="/admin" class="btn btn-slate">🏎 FGTM LIVEOPS</a>
+        <input id="adminKey" class="input" type="password" placeholder="FGTM_ADMIN_KEY / STUDIO_ADMIN_KEY" style="width:230px;" />
+        <button class="btn btn-gold" onclick="unlockAndLoad()">GİRİŞ / YENİLE</button>
+      </div>
+    </div>
+
+    <div id="lockBanner" class="lock-banner">
+      <strong>🔒 Yönetim panelini açmak için admin anahtarını gir</strong>
+      <p style="color:var(--muted);font-size:13px;margin:6px 0 0;">Railway'deki <code>FGTM_ADMIN_KEY</code> (veya tanımlıysa <code>STUDIO_ADMIN_KEY</code>) değerini yukarıdaki kutuya yazıp <strong>GİRİŞ / YENİLE</strong>'ye tıkla. Anahtar bu sekmede oturum boyunca hatırlanır.</p>
+    </div>
+
+    <div id="mainContent" style="display:none;">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="matrix" onclick="switchTab('matrix')">🔀 Yönlendirme Matrisi</button>
+        <button class="tab-btn" data-tab="catalog" onclick="switchTab('catalog')">🎮 Oyun Kataloğu</button>
+        <button class="tab-btn" data-tab="preview" onclick="switchTab('preview')">🧪 Canlı Önizleme &amp; SDK</button>
+        <button class="tab-btn" data-tab="stats" onclick="switchTab('stats')">📊 Performans (CTR)</button>
+      </div>
+
+      <!-- TAB 1: MATRIX -->
+      <section id="tab-matrix" class="tab-pane active">
+        <div class="panel">
+          <h2>
+            <span>Hangi Oyun Hangisinde Gözüksün?</span>
+            <span style="font-size:11px;color:#a78bfa;font-weight:700;">🛡 Kids → Normal yönlendirme sistem tarafından kilitlidir</span>
+          </h2>
+          <div class="filter-row">
+            <button class="filter-pill active" data-filter="all" onclick="setMatrixFilter('all')">Tümü</button>
+            <button class="filter-pill" data-filter="kids" onclick="setMatrixFilter('kids')">🧒 Kids / Eğitim Havuzu</button>
+            <button class="filter-pill" data-filter="general" onclick="setMatrixFilter('general')">🎮 Normal / Genel Havuz</button>
+            <span style="color:var(--muted);font-size:12px;margin-left:auto;">Satır = <strong>Kaynak Oyun</strong> • Sütun = <strong>Gösterilecek Hedef Oyun</strong></span>
+          </div>
+          <div class="matrix-scroll" id="matrixWrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CATALOG -->
+      <section id="tab-catalog" class="tab-pane">
+        <div class="panel">
+          <h2>
+            <span id="gameFormTitle">➕ Yeni Oyun Ekle / Düzenle</span>
+            <button class="btn btn-slate btn-sm" onclick="resetGameForm()">Temizle</button>
+          </h2>
+          <form id="gameForm" onsubmit="saveGame(event)">
+            <div class="form-grid">
+              <div class="field"><label>Oyun ID (slug)</label><input id="gId" class="input" placeholder="ornek-oyun" required /></div>
+              <div class="field"><label>Görünen Ad</label><input id="gName" class="input" placeholder="Math Bridge: Times Tables 3D" required /></div>
+              <div class="field">
+                <label>Havuz (Audience)</label>
+                <select id="gAudience">
+                  <option value="kids">🧒 Kids / Eğitim (Parental Gate Zorunlu)</option>
+                  <option value="general">🎮 Normal / Genel</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Durum</label>
+                <select id="gEnabled">
+                  <option value="true">✅ Aktif</option>
+                  <option value="false">⏸ Pasif</option>
+                </select>
+              </div>
+              <div class="field"><label>iOS App Store ID</label><input id="gIosId" class="input" placeholder="6849847965" /></div>
+              <div class="field"><label>Android Package</label><input id="gAndroidPkg" class="input" placeholder="com.glitchtech.mathbridge" /></div>
+              <div class="field"><label>İkon URL</label><input id="gIcon" class="input" placeholder="https://glitchtech.studio/assets/icons/..." /></div>
+              <div class="field"><label>Banner URL (opsiyonel)</label><input id="gBanner" class="input" placeholder="https://..." /></div>
+              <div class="field"><label>Başlık (TR)</label><input id="gTitleTr" class="input" placeholder="Math Bridge 3D" /></div>
+              <div class="field"><label>Title (EN)</label><input id="gTitleEn" class="input" placeholder="Math Bridge 3D" /></div>
+              <div class="field"><label>Alt Yazı (TR)</label><input id="gSubTr" class="input" placeholder="3D çarpım tablosu ve hafıza yarışması!" /></div>
+              <div class="field"><label>Subtitle (EN)</label><input id="gSubEn" class="input" placeholder="3D times tables & memory challenge!" /></div>
+              <div class="field"><label>Rozet (TR / EN)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><input id="gBadgeTr" class="input" placeholder="YENİ OYUN" /><input id="gBadgeEn" class="input" placeholder="NEW GAME" /></div></div>
+              <div class="field"><label>Buton Yazısı (TR / EN)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><input id="gCtaTr" class="input" placeholder="ÜCRETSİZ OYNA" /><input id="gCtaEn" class="input" placeholder="PLAY FREE" /></div></div>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+              <button type="submit" class="btn btn-green">💾 OYUNU KAYDET</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <h2><span>Mevcut Oyunlar</span><span id="catalogCount" class="pill">0 oyun</span></h2>
+          <div class="catalog-grid" id="catalogGrid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: LIVE PREVIEW & SDK -->
+      <section id="tab-preview" class="tab-pane">
+        <div class="panel">
+          <h2><span>Canlı Feed Önizlemesi &amp; Entegrasyon Kodu</span></h2>
+          <div class="filter-row">
+            <select id="pvApp" onchange="loadPreview()"></select>
+            <select id="pvPlatform" onchange="loadPreview()">
+              <option value="ios">iOS</option>
+              <option value="android">Android</option>
+            </select>
+            <select id="pvLang" onchange="loadPreview()">
+              <option value="tr">TR</option>
+              <option value="en">EN</option>
+            </select>
+            <select id="pvPlacement" onchange="loadPreview()">
+              <option value="">Tüm yerleşimler</option>
+              <option value="menu">Ana Menü (menu)</option>
+              <option value="level_end">Bölüm Sonu (level_end)</option>
+              <option value="more_games">Diğer Oyunlar (more_games)</option>
+              <option value="backfill">Backfill (backfill)</option>
+            </select>
+            <button class="btn btn-gold btn-sm" onclick="loadPreview()">YENİLE</button>
+          </div>
+          <div class="preview-grid">
+            <div class="phone-frame">
+              <div style="font-size:10px;color:#64748b;text-align:center;margin-bottom:10px;font-weight:800;">OYUN İÇİ KART ÖNİZLEMESİ</div>
+              <div id="pvCard">Yükleniyor...</div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:12px;color:var(--gold);">JSON Yanıtı</strong>
+                <button class="btn btn-slate btn-sm" onclick="copyText('pvJson')">Kopyala</button>
+              </div>
+              <pre class="code-box" id="pvJson" style="max-height:200px;"></pre>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:12px;color:var(--cyan);">Swift (iOS — SKStoreProductViewController)</strong>
+                <button class="btn btn-slate btn-sm" onclick="copyText('sdkSwift')">Kopyala</button>
+              </div>
+              <pre class="code-box" id="sdkSwift"></pre>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:12px;color:#86efac;">JavaScript / Capacitor</strong>
+                <button class="btn btn-slate btn-sm" onclick="copyText('sdkJs')">Kopyala</button>
+              </div>
+              <pre class="code-box" id="sdkJs"></pre>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:12px;color:#ddd6fe;">Unity (C#)</strong>
+                <button class="btn btn-slate btn-sm" onclick="copyText('sdkUnity')">Kopyala</button>
+              </div>
+              <pre class="code-box" id="sdkUnity"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: STATS -->
+      <section id="tab-stats" class="tab-pane">
+        <div class="panel">
+          <h2><span>Son 7 Gün Performans</span></h2>
+          <div id="stats7Wrap"></div>
+        </div>
+        <div class="panel">
+          <h2><span>Son 30 Gün Performans</span></h2>
+          <div id="stats30Wrap"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- RULE INSPECTOR MODAL -->
+  <div id="ruleModal" class="modal-bg">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="margin:0;font-size:16px;color:var(--gold);" id="rmTitle">Kural Ayarları</h3>
+        <button class="btn btn-slate btn-sm" onclick="closeRuleModal()">✕</button>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field"><label>Ağırlık (1–1000)</label><input id="rmWeight" class="input" type="number" min="1" max="1000" /></div>
+        <div class="field"><label>Frekans (her N oyunda 1)</label><input id="rmFreq" class="input" type="number" min="1" max="50" /></div>
+        <div class="field" style="grid-column:1 / -1;"><label>Campaign Tag (App Store ct / Play UTM)</label><input id="rmTag" class="input" placeholder="carpma_to_mathbridge" /></div>
+        <div class="field" style="grid-column:1 / -1;">
+          <label>Yerleşimler (Placements)</label>
+          <div class="chk-group">
+            <label class="chk-pill"><input type="checkbox" name="rmPlc" value="menu" /> Ana Menü</label>
+            <label class="chk-pill"><input type="checkbox" name="rmPlc" value="level_end" /> Bölüm Sonu</label>
+            <label class="chk-pill"><input type="checkbox" name="rmPlc" value="more_games" /> Diğer Oyunlar</label>
+            <label class="chk-pill"><input type="checkbox" name="rmPlc" value="backfill" /> Backfill</label>
+          </div>
+        </div>
+        <div class="field" style="grid-column:1 / -1;">
+          <label>Platformlar</label>
+          <div class="chk-group">
+            <label class="chk-pill"><input type="checkbox" name="rmPlat" value="ios" /> iOS</label>
+            <label class="chk-pill"><input type="checkbox" name="rmPlat" value="android" /> Android</label>
+          </div>
+        </div>
+        <div class="field" style="grid-column:1 / -1;">
+          <label class="chk-pill"><input type="checkbox" id="rmGate" /> 🛡 Parental Gate Zorunlu (Kids oyunlarında otomatik açıktır)</label>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:16px;gap:8px;">
+        <button class="btn btn-red" onclick="deleteActiveRule()">Kuralı Sil</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-slate" onclick="closeRuleModal()">İptal</button>
+          <button class="btn btn-green" onclick="saveActiveRule()">💾 KAYDET</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    const keyInput = document.getElementById('adminKey');
+    keyInput.value = sessionStorage.getItem('fgtm_admin_key') || '';
+    keyInput.addEventListener('input', () => sessionStorage.setItem('fgtm_admin_key', keyInput.value.trim()));
+
+    let state = { dbMode: '-', games: [], rules: [], stats7d: [], stats30d: [] };
+    let matrixFilter = 'all';
+    let activeRulePair = null;
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    let toastTimer = null;
+    function toast(msg, isErr = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = isErr ? 'err' : '';
+      el.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+
+    function getHeaders() {
+      return { 'Content-Type': 'application/json', 'x-admin-key': keyInput.value.trim() };
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + id));
+      if (id === 'preview') loadPreview();
+    }
+
+    function setMatrixFilter(f) {
+      matrixFilter = f;
+      document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === f));
+      renderMatrix();
+    }
+
+    async function unlockAndLoad() {
+      const key = keyInput.value.trim();
+      if (!key) {
+        toast('Lütfen admin anahtarını gir.', true);
+        return;
+      }
+      try {
+        const res = await fetch('/api/promo/admin/state', { headers: { 'x-admin-key': key } });
+        if (res.status === 401) {
+          document.getElementById('lockBanner').style.display = 'block';
+          document.getElementById('mainContent').style.display = 'none';
+          toast('Geçersiz admin anahtarı (401).', true);
+          return;
+        }
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Yüklenemedi');
+        state = data;
+        document.getElementById('lockBanner').style.display = 'none';
+        document.getElementById('mainContent').style.display = 'block';
+        renderAll();
+      } catch (err) {
+        toast('Hata: ' + err.message, true);
+      }
+    }
+
+    function findRule(srcId, tgtId) {
+      return state.rules.find((r) => r.sourceGameId === srcId && r.targetGameId === tgtId) || null;
+    }
+
+    function renderAll() {
+      const kidsCount = state.games.filter((g) => g.audience === 'kids').length;
+      const genCount = state.games.filter((g) => g.audience === 'general').length;
+      const activeRules = state.rules.filter((r) => r.enabled).length;
+      document.getElementById('statusBadges').innerHTML = `
+        <span class="pill pill-ok">DB: ${esc(state.dbMode)}</span>
+        <span class="pill pill-kids">🧒 Kids: ${kidsCount}</span>
+        <span class="pill pill-gen">🎮 Normal: ${genCount}</span>
+        <span class="pill">Aktif Kural: ${activeRules}</span>
+      `;
+      renderMatrix();
+      renderCatalog();
+      renderPreviewSelector();
+      renderStats();
+    }
+
+    function renderMatrix() {
+      const filtered = state.games.filter((g) => matrixFilter === 'all' || g.audience === matrixFilter);
+      const wrap = document.getElementById('matrixWrap');
+      if (!filtered.length) {
+        wrap.innerHTML = '<div style="padding:18px;color:var(--muted);">Bu havuzda henüz oyun yok.</div>';
+        return;
+      }
+      const headerCols = filtered.map((t) => `
+        <th>
+          <div class="col-head-wrap">
+            ${t.iconUrl ? `<img src="${esc(t.iconUrl)}" alt="" />` : ''}
+            <span style="max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.name)}</span>
+            <span class="pill ${t.audience === 'kids' ? 'pill-kids' : 'pill-gen'}" style="font-size:9px;padding:1px 6px;">${t.audience === 'kids' ? 'KIDS' : 'NORMAL'}</span>
+          </div>
+        </th>
+      `).join('');
+
+      const rows = filtered.map((s) => {
+        const cells = filtered.map((t) => {
+          if (s.id === t.id) return '<td class="cell-self">—</td>';
+          if (s.audience === 'kids' && t.audience !== 'kids') {
+            return '<td class="cell-locked" title="COPPA / Apple Kids gereği kilitli">🛡 Kilitli</td>';
+          }
+          const rule = findRule(s.id, t.id);
+          const on = Boolean(rule && rule.enabled);
+          return `
+            <td class="${on ? 'cell-on' : ''}">
+              <div class="cell-controls">
+                <input type="checkbox" class="toggle-chk" ${on ? 'checked' : ''}
+                  onchange="toggleRule('${esc(s.id)}','${esc(t.id)}',this.checked)" />
+                ${rule ? `<span class="weight-tag">w:${rule.weight}</span>` : ''}
+                ${rule ? `<button class="btn btn-slate btn-sm" style="padding:2px 6px;font-size:10px;" onclick="openRuleModal('${esc(s.id)}','${esc(t.id)}')">⚙</button>` : ''}
+              </div>
+            </td>`;
+        }).join('');
+
+        return `
+          <tr>
+            <td class="row-head">
+              <div class="game-mini">
+                ${s.iconUrl ? `<img src="${esc(s.iconUrl)}" alt="" />` : ''}
+                <div>
+                  <div style="font-weight:800;font-size:12px;">${esc(s.name)}</div>
+                  <div style="display:flex;gap:4px;margin-top:2px;align-items:center;">
+                    <span class="pill ${s.audience === 'kids' ? 'pill-kids' : 'pill-gen'}" style="font-size:9px;padding:1px 6px;">${s.audience === 'kids' ? 'KIDS' : 'NORMAL'}</span>
+                    ${!s.enabled ? '<span style="font-size:9px;color:#fca5a5;">PASİF</span>' : ''}
+                  </div>
+                </div>
+              </div>
+            </td>
+            ${cells}
+          </tr>`;
+      }).join('');
+
+      wrap.innerHTML = `<table class="matrix"><thead><tr><th class="row-head">Kaynak \\ Hedef</th>${headerCols}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    async function toggleRule(sourceGameId, targetGameId, enabled) {
+      const existing = findRule(sourceGameId, targetGameId);
+      const src = state.games.find((g) => g.id === sourceGameId);
+      const payload = existing
+        ? { ...existing, enabled }
+        : {
+            sourceGameId,
+            targetGameId,
+            enabled,
+            weight: 100,
+            placements: ['menu', 'level_end', 'more_games'],
+            platforms: ['ios', 'android'],
+            minSessionsBetween: 3,
+            requireParentalGate: src?.audience === 'kids',
+            campaignTag: `${sourceGameId}_to_${targetGameId}`.replace(/-/g, '_'),
+          };
+      try {
+        const res = await fetch('/api/promo/admin/rules', {
+          method: 'PUT',
+          headers: getHeaders(),
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          toast(data.message || data.error || 'Kural kaydedilemedi', true);
+          await unlockAndLoad();
+          return;
+        }
+        toast(`${sourceGameId} → ${targetGameId}: ${enabled ? 'AÇIK' : 'KAPALI'}`);
+        await unlockAndLoad();
+      } catch (err) {
+        toast('Hata: ' + err.message, true);
+      }
+    }
+
+    function openRuleModal(srcId, tgtId) {
+      const rule = findRule(srcId, tgtId);
+      if (!rule) return;
+      const src = state.games.find((g) => g.id === srcId);
+      activeRulePair = { srcId, tgtId, isKids: src?.audience === 'kids' };
+      document.getElementById('rmTitle').textContent = `${srcId} → ${tgtId}`;
+      document.getElementById('rmWeight').value = rule.weight;
+      document.getElementById('rmFreq').value = rule.minSessionsBetween;
+      document.getElementById('rmTag').value = rule.campaignTag || '';
+      document.querySelectorAll('input[name="rmPlc"]').forEach((c) => { c.checked = rule.placements.includes(c.value); });
+      document.querySelectorAll('input[name="rmPlat"]').forEach((c) => { c.checked = rule.platforms.includes(c.value); });
+      const gateEl = document.getElementById('rmGate');
+      gateEl.checked = activeRulePair.isKids ? true : Boolean(rule.requireParentalGate);
+      gateEl.disabled = Boolean(activeRulePair.isKids);
+      document.getElementById('ruleModal').classList.add('open');
+    }
+
+    function closeRuleModal() {
+      document.getElementById('ruleModal').classList.remove('open');
+      activeRulePair = null;
+    }
+
+    async function saveActiveRule() {
+      if (!activeRulePair) return;
+      const existing = findRule(activeRulePair.srcId, activeRulePair.tgtId);
+      const placements = [...document.querySelectorAll('input[name="rmPlc"]:checked')].map((c) => c.value);
+      const platforms = [...document.querySelectorAll('input[name="rmPlat"]:checked')].map((c) => c.value);
+      const payload = {
+        sourceGameId: activeRulePair.srcId,
+        targetGameId: activeRulePair.tgtId,
+        enabled: existing ? existing.enabled : true,
+        weight: Number(document.getElementById('rmWeight').value) || 100,
+        minSessionsBetween: Number(document.getElementById('rmFreq').value) || 3,
+        campaignTag: document.getElementById('rmTag').value.trim(),
+        placements: placements.length ? placements : ['menu'],
+        platforms: platforms.length ? platforms : ['ios', 'android'],
+        requireParentalGate: activeRulePair.isKids ? true : document.getElementById('rmGate').checked,
+      };
+      const res = await fetch('/api/promo/admin/rules', {
+        method: 'PUT', headers: getHeaders(), body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) { toast(data.message || data.error || 'Hata', true); return; }
+      toast('Kural güncellendi ✅');
+      closeRuleModal();
+      await unlockAndLoad();
+    }
+
+    async function deleteActiveRule() {
+      if (!activeRulePair) return;
+      const res = await fetch(`/api/promo/admin/rules?source=${encodeURIComponent(activeRulePair.srcId)}&target=${encodeURIComponent(activeRulePair.tgtId)}`, {
+        method: 'DELETE', headers: getHeaders(),
+      });
+      if (!res.ok) { toast('Silinemedi', true); return; }
+      toast('Kural silindi.');
+      closeRuleModal();
+      await unlockAndLoad();
+    }
+
+    function renderCatalog() {
+      document.getElementById('catalogCount').textContent = `${state.games.length} oyun`;
+      document.getElementById('catalogGrid').innerHTML = state.games.map((g) => `
+        <div class="game-card">
+          <div class="game-card-top">
+            ${g.iconUrl ? `<img src="${esc(g.iconUrl)}" alt="" />` : '<div style="width:50px;height:50px;border-radius:12px;background:#1e293b;"></div>'}
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(g.name)}</div>
+              <div style="font-size:11px;color:var(--muted);">${esc(g.id)}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
+                <span class="pill ${g.audience === 'kids' ? 'pill-kids' : 'pill-gen'}" style="font-size:10px;padding:1px 6px;">${g.audience === 'kids' ? '🧒 KIDS' : '🎮 NORMAL'}</span>
+                ${g.iosAppId ? `<span class="pill pill-ok" style="font-size:10px;padding:1px 6px;">iOS ${esc(g.iosAppId)}</span>` : '<span class="pill" style="font-size:10px;padding:1px 6px;">iOS yok</span>'}
+                ${g.androidPackage ? `<span class="pill pill-ok" style="font-size:10px;padding:1px 6px;">Android</span>` : '<span class="pill" style="font-size:10px;padding:1px 6px;">Android yok</span>'}
+              </div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:#cbd5e1;">${esc(g.subtitleTr || g.subtitleEn || '—')}</div>
+          <div style="display:flex;gap:6px;margin-top:auto;">
+            <button class="btn btn-slate btn-sm" onclick="editGame('${esc(g.id)}')">✏️ Düzenle</button>
+            <button class="btn btn-slate btn-sm" onclick="quickToggleGame('${esc(g.id)}')">${g.enabled ? '⏸ Pasif Yap' : '▶ Aktif Yap'}</button>
+            <button class="btn btn-red btn-sm" style="margin-left:auto;" onclick="removeGame('${esc(g.id)}')">Sil</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function resetGameForm() {
+      document.getElementById('gameForm').reset();
+      document.getElementById('gId').readOnly = false;
+      document.getElementById('gameFormTitle').textContent = '➕ Yeni Oyun Ekle / Düzenle';
+    }
+
+    function editGame(id) {
+      const g = state.games.find((x) => x.id === id);
+      if (!g) return;
+      document.getElementById('gId').value = g.id;
+      document.getElementById('gId').readOnly = true;
+      document.getElementById('gName').value = g.name;
+      document.getElementById('gAudience').value = g.audience;
+      document.getElementById('gEnabled').value = String(g.enabled);
+      document.getElementById('gIosId').value = g.iosAppId || '';
+      document.getElementById('gAndroidPkg').value = g.androidPackage || '';
+      document.getElementById('gIcon').value = g.iconUrl || '';
+      document.getElementById('gBanner').value = g.bannerUrl || '';
+      document.getElementById('gTitleTr').value = g.titleTr || '';
+      document.getElementById('gTitleEn').value = g.titleEn || '';
+      document.getElementById('gSubTr').value = g.subtitleTr || '';
+      document.getElementById('gSubEn').value = g.subtitleEn || '';
+      document.getElementById('gBadgeTr').value = g.badgeTr || '';
+      document.getElementById('gBadgeEn').value = g.badgeEn || '';
+      document.getElementById('gCtaTr').value = g.ctaTr || '';
+      document.getElementById('gCtaEn').value = g.ctaEn || '';
+      document.getElementById('gameFormTitle').textContent = `✏️ Düzenle: ${g.name}`;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function saveGame(e) {
+      e.preventDefault();
+      const payload = {
+        id: document.getElementById('gId').value.trim(),
+        name: document.getElementById('gName').value.trim(),
+        audience: document.getElementById('gAudience').value,
+        enabled: document.getElementById('gEnabled').value === 'true',
+        iosAppId: document.getElementById('gIosId').value.trim(),
+        androidPackage: document.getElementById('gAndroidPkg').value.trim(),
+        iconUrl: document.getElementById('gIcon').value.trim(),
+        bannerUrl: document.getElementById('gBanner').value.trim(),
+        titleTr: document.getElementById('gTitleTr').value.trim(),
+        titleEn: document.getElementById('gTitleEn').value.trim(),
+        subtitleTr: document.getElementById('gSubTr').value.trim(),
+        subtitleEn: document.getElementById('gSubEn').value.trim(),
+        badgeTr: document.getElementById('gBadgeTr').value.trim(),
+        badgeEn: document.getElementById('gBadgeEn').value.trim(),
+        ctaTr: document.getElementById('gCtaTr').value.trim(),
+        ctaEn: document.getElementById('gCtaEn').value.trim(),
+      };
+      const res = await fetch('/api/promo/admin/games', {
+        method: 'POST', headers: getHeaders(), body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) { toast(data.message || data.error || 'Kaydedilemedi', true); return; }
+      const note = data.disabledRulesCount > 0 ? ` (${data.disabledRulesCount} uyumsuz kural otomatik kapatıldı)` : '';
+      toast(`Oyun kaydedildi ✅${note}`);
+      resetGameForm();
+      await unlockAndLoad();
+    }
+
+    async function quickToggleGame(id) {
+      const g = state.games.find((x) => x.id === id);
+      if (!g) return;
+      const res = await fetch('/api/promo/admin/games', {
+        method: 'POST', headers: getHeaders(), body: JSON.stringify({ ...g, enabled: !g.enabled }),
+      });
+      if (!res.ok) { toast('Güncellenemedi', true); return; }
+      toast(`${g.name}: ${!g.enabled ? 'Aktif' : 'Pasif'}`);
+      await unlockAndLoad();
+    }
+
+    async function removeGame(id) {
+      if (!confirm(`"${id}" oyununu ve tüm kurallarını silmek istediğine emin misin?`)) return;
+      const res = await fetch(`/api/promo/admin/games/${encodeURIComponent(id)}`, {
+        method: 'DELETE', headers: getHeaders(),
+      });
+      if (!res.ok) { toast('Silinemedi', true); return; }
+      toast(`${id} silindi.`);
+      await unlockAndLoad();
+    }
+
+    function renderPreviewSelector() {
+      const sel = document.getElementById('pvApp');
+      const prev = sel.value;
+      sel.innerHTML = state.games.map((g) => `<option value="${esc(g.id)}">${g.audience === 'kids' ? '🧒' : '🎮'} ${esc(g.name)} (${esc(g.id)})</option>`).join('');
+      if (prev && state.games.some((g) => g.id === prev)) sel.value = prev;
+    }
+
+    async function loadPreview() {
+      const app = document.getElementById('pvApp').value;
+      const platform = document.getElementById('pvPlatform').value;
+      const lang = document.getElementById('pvLang').value;
+      const placement = document.getElementById('pvPlacement').value;
+      if (!app) return;
+
+      const qs = new URLSearchParams({ app, platform, lang });
+      if (placement) qs.set('placement', placement);
+      const url = `/api/promo/feed?${qs.toString()}`;
+      const data = await fetch(url).then((r) => r.json());
+      document.getElementById('pvJson').textContent = JSON.stringify(data, null, 2);
+
+      const f = data.featured;
+      document.getElementById('pvCard').innerHTML = f ? `
+        <div class="promo-card-mock ${f.audience === 'kids' ? 'kids' : ''}">
+          <span class="promo-badge">${esc(f.badge)}</span>
+          ${f.iconUrl ? `<img src="${esc(f.iconUrl)}" alt="" />` : ''}
+          <h3>${esc(f.title)}</h3>
+          <p>${esc(f.subtitle)}</p>
+          <button class="promo-cta" onclick="window.open('${esc(f.storeUrl)}','_blank')">${esc(f.cta)}</button>
+          ${f.requireParentalGate ? '<div style="margin-top:8px;font-size:10px;color:#ddd6fe;font-weight:700;">🛡 Açmadan önce Ebeveyn Kapısı (Parental Gate) gösterilir</div>' : ''}
+        </div>
+      ` : '<div style="padding:22px;text-align:center;color:var(--muted);font-size:13px;">Bu kombinasyon için aktif hedef oyun bulunamadı (veya hedef oyunun seçili platform linki eksik).</div>';
+
+      document.getElementById('sdkSwift').textContent = `import StoreKit
+let url = URL(string: "https://glitchtech.studio/api/promo/feed?app=${app}&platform=ios&lang=${lang}&placement=menu")!
+let (data, _) = try await URLSession.shared.data(from: url)
+// featured.iosAppId ile SKStoreProductViewController aç (Safari'ye atmaz!)
+// Eğer featured.requireParentalGate == true ise önce Parental Gate sor!`;
+
+      document.getElementById('sdkJs').textContent = `const res = await fetch("https://glitchtech.studio/api/promo/feed?app=${app}&platform=${platform}&lang=${lang}&placement=level_end");
+const { featured, requireParentalGate } = await res.json();
+if (featured) {
+  fetch("https://glitchtech.studio/api/promo/event", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sourceGameId: "${app}", targetGameId: featured.id, eventType: "impression", platform: "${platform}", placement: "level_end", lang: "${lang}" })
+  });
+}`;
+
+      document.getElementById('sdkUnity').textContent = `IEnumerator LoadPromo() {
+  using var req = UnityWebRequest.Get("https://glitchtech.studio/api/promo/feed?app=${app}&platform=${platform}&lang=${lang}&placement=menu");
+  yield return req.SendWebRequest();
+  // JSON yanıtındaki featured.storeUrl & featured.iconUrl alanlarını göster
+}`;
+    }
+
+    function renderStatsTable(rows) {
+      if (!rows || !rows.length) {
+        return '<div style="color:var(--muted);font-size:13px;">Henüz gösterim/tıklama verisi yok.</div>';
+      }
+      return `<table class="stats"><thead><tr><th>Kaynak → Hedef</th><th>Gösterim</th><th>Tıklama</th><th>CTR %</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td><strong>${esc(r.sourceGameId)}</strong> → ${esc(r.targetGameId)}</td><td>${r.impressions}</td><td>${r.clicks}</td><td style="color:#86efac;font-weight:800;">${r.ctr}%</td></tr>`).join('')}
+      </tbody></table>`;
+    }
+
+    function renderStats() {
+      document.getElementById('stats7Wrap').innerHTML = renderStatsTable(state.stats7d);
+      document.getElementById('stats30Wrap').innerHTML = renderStatsTable(state.stats30d);
+    }
+
+    async function copyText(id) {
+      const txt = document.getElementById(id)?.textContent || '';
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('Panoya kopyalandı ✅');
+      } catch {
+        toast('Kopyalanamadı', true);
+      }
+    }
+
+    if (keyInput.value.trim()) unlockAndLoad();
+  </script>
+</body>
+</html>

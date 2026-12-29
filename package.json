@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test liveops/liveops.test.mjs"
+    "test": "node --test liveops/liveops.test.mjs crosspromo/crosspromo.test.mjs"
   },
   "dependencies": {
     "pg": "^8.13.1"

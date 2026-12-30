@@ -129,6 +129,57 @@ export const PACK_DEFS = Object.freeze([
 
 export const DEFAULT_ANNOUNCEMENTS = Object.freeze([
   {
+    id: 'v16_wind_tunnel_pass',
+    active: true,
+    priority: 165,
+    badgeEn: 'NEW UPDATE • v1.6',
+    badgeTr: 'YENİ GÜNCELLEME • v1.6',
+    badgeEs: 'NUEVA ACTUALIZACIÓN • v1.6',
+    badgePt: 'NOVA ATUALIZAÇÃO • v1.6',
+    titleEn: '3D Wind Tunnel, 16 Circuits & Monthly Pass!',
+    titleTr: '3D Rüzgar Tüneli, 16 Pist & Aylık Pass!',
+    titleEs: '¡Túnel de Viento 3D, 16 Circuitos y Pase!',
+    titlePt: 'Túnel de Vento 3D, 16 Pistas e Passe Mensal!',
+    bodyEn:
+      'Tune wing & aero balance in the new 3D Wind Tunnel CFD Lab for real race pace bonuses, race across 16 World Circuits & V10 Legends duels, and unlock rewards in the new Monthly Paddock Pass!',
+    bodyTr:
+      'Yeni 3D Rüzgar Tüneli CFD Lab ile kanat ve aero dengesini ayarla, 16 Dünya Pisti ve V10 Efsaneleri düellolarında yarış, yeni Aylık Paddock Pass ile özel ödülleri aç!',
+    bodyEs:
+      'Ajusta el alerón y la aerodinámica en el nuevo Túnel de Viento 3D para ganar ritmo real, compite en 16 circuitos y duelos V10 Legends, y desbloquea premios en el Pase Mensual.',
+    bodyPt:
+      'Ajuste asas e aerodinâmica no novo Túnel de Vento 3D para bônus reais na pista, corra em 16 circuitos e duelos V10 Legends, e libere prêmios no novo Passe Mensal!',
+    highlightsEn: [
+      '3D Wind Tunnel CFD Lab in Garage with live setup bonus',
+      '16 World Circuits & Classic V10 Legends (1994-2006) duels',
+      '5-Red-Lights grid start cam & Live 3D Pit Wall TV booth',
+      'Monthly Paddock Pass + 3D helmet & emblem car sync',
+    ],
+    highlightsTr: [
+      'Garajda canlı setup bonuslu 3D Rüzgar Tüneli CFD Lab',
+      '16 Dünya Pisti ve Klasik V10 Efsaneleri (1994-2006)',
+      '5 kırmızı ışıklı grid kamerası ve Canlı 3D Pit Duvarı TV',
+      'Aylık Paddock Pass + araçta 3D kask ve arma senkronu',
+    ],
+    highlightsEs: [
+      'Túnel de Viento 3D en el Garaje con bono real de puesta a punto',
+      '16 Circuitos Mundiales y duelos Clásicos V10 (1994-2006)',
+      'Cámara de salida con 5 luces rojas y TV Pit Wall 3D en vivo',
+      'Pase Mensual de Paddock + cascos y emblemas 3D en el coche',
+    ],
+    highlightsPt: [
+      'Túnel de Vento 3D na Garagem com bônus real de acerto',
+      '16 Circuitos Mundiais e duelos Clássicos V10 (1994-2006)',
+      'Câmera de largada 5 luzes vermelhas e TV Pit Wall 3D ao vivo',
+      'Passe Mensal de Paddock + capacetes e emblemas 3D no carro',
+    ],
+    ctaLabelEn: 'EXPLORE PADDOCK PASS',
+    ctaLabelTr: "PADDOCK PASS'I KEŞFET",
+    ctaLabelEs: 'VER PASE MENSUAL',
+    ctaLabelPt: 'VER PASSE MENSAL',
+    ctaTarget: 'pass',
+    expiresAtIso: '2027-06-01T00:00:00.000Z',
+  },
+  {
     id: 'v14_global_langs_pitwall',
     active: true,
     priority: 140,

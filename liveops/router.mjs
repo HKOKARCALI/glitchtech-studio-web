@@ -20,6 +20,7 @@ import {
   runTelemetryAnalyst,
 } from './aiGenerator.mjs';
 import { DEFAULT_ANNOUNCEMENTS, MARKET_TAX_PCT, PACK_DEFS, PITY_THRESHOLD, buildCareerMintedCard } from './cardCatalog.mjs';
+import { DEFAULT_MONETIZATION_CONFIG, sanitizeMonetizationConfig } from './monetizationConfig.mjs';
 
 const MAX_BODY_BYTES = 128 * 1024;
 
@@ -165,12 +166,26 @@ export function createLiveOpsRouter(db) {
         return true;
       }
 
+      // GET /api/fgtm/monetization-config
+      if (req.method === 'GET' && pathname === '/api/fgtm/monetization-config') {
+        const monRow = await db.getConfig('monetization_config');
+        const monetizationConfig = sanitizeMonetizationConfig(monRow?.payload ?? DEFAULT_MONETIZATION_CONFIG);
+        sendJson(res, 200, {
+          ok: true,
+          monetizationConfig,
+          source: monRow?.source ?? 'default',
+        });
+        return true;
+      }
+
       // GET /api/fgtm/config
       if (req.method === 'GET' && pathname === '/api/fgtm/config') {
         const now = new Date();
         const { weekKey, dayKey, weeklyRow, dailyRow } = await ensureDailyAndWeeklyContent(db, { now });
         const tuningRow = await db.getConfig('balance_tuning');
         const balanceTuning = clampBalanceTuning(tuningRow?.payload ?? DEFAULT_BALANCE_TUNING);
+        const monRow = await db.getConfig('monetization_config');
+        const monetizationConfig = sanitizeMonetizationConfig(monRow?.payload ?? DEFAULT_MONETIZATION_CONFIG);
         const annRow = await db.getConfig('announcements');
         const allAnnouncements = Array.isArray(annRow?.payload) && annRow.payload.length > 0
           ? annRow.payload
@@ -190,6 +205,7 @@ export function createLiveOpsRouter(db) {
           dayKey,
           weekEndsAtIso: nextMonday.toISOString(),
           balanceTuning,
+          monetizationConfig,
           weeklyCrisis: weeklyRow?.payload ?? null,
           dailyNews: dailyRow?.payload?.dailyNews ?? [],
           dailyDilemmas: dailyRow?.payload?.dailyDilemmas ?? [],
@@ -231,6 +247,7 @@ export function createLiveOpsRouter(db) {
             weekly: weeklyRow?.source ?? 'seed',
             daily: dailyRow?.source ?? 'seed',
             tuning: tuningRow?.source ?? 'seed',
+            monetization: monRow?.source ?? 'default',
           },
         });
         return true;
@@ -915,6 +932,54 @@ export function createLiveOpsRouter(db) {
             return true;
           }
           sendJson(res, 200, { ok: true, ticket: updated });
+          return true;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/fgtm/admin/monetization-config') {
+          const monRow = await db.getConfig('monetization_config');
+          sendJson(res, 200, {
+            ok: true,
+            monetizationConfig: sanitizeMonetizationConfig(monRow?.payload ?? DEFAULT_MONETIZATION_CONFIG),
+            source: monRow?.source ?? 'default',
+          });
+          return true;
+        }
+
+        if (req.method === 'PUT' && pathname === '/api/fgtm/admin/monetization-config') {
+          const body = await readJsonBody(req);
+          const sanitized = sanitizeMonetizationConfig({
+            ...(body || {}),
+            updatedAtIso: new Date().toISOString(),
+          });
+          await db.setConfig('monetization_config', sanitized, 'admin');
+          sendJson(res, 200, { ok: true, monetizationConfig: sanitized });
+          return true;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/fgtm/admin/monetization-config/reset') {
+          const resetCfg = sanitizeMonetizationConfig({
+            ...DEFAULT_MONETIZATION_CONFIG,
+            updatedAtIso: new Date().toISOString(),
+          });
+          await db.setConfig('monetization_config', resetCfg, 'default');
+          sendJson(res, 200, { ok: true, monetizationConfig: resetCfg });
+          return true;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/fgtm/admin/player-sim-report') {
+          const row = await db.getConfig('player_sim_report');
+          sendJson(res, 200, { ok: true, report: row?.payload ?? null, updatedAtIso: row?.payload?.generatedAtIso ?? null });
+          return true;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/fgtm/admin/player-sim-report') {
+          const body = await readJsonBody(req);
+          const payload = {
+            generatedAtIso: new Date().toISOString(),
+            summary: body && typeof body === 'object' ? body : {},
+          };
+          await db.setConfig('player_sim_report', payload, 'player_sim');
+          sendJson(res, 200, { ok: true, report: payload });
           return true;
         }
 

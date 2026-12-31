@@ -605,6 +605,51 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     });
     assert.ok(validCrisis);
     assert.equal(validCrisis.modifierTr, longMod);
+
+    // Dynamic monetization config endpoints + auth + clamping + reset
+    const pubMon = await fetch(`${baseUrl}/api/fgtm/monetization-config`).then((r) => r.json());
+    assert.equal(pubMon.ok, true);
+    assert.equal(pubMon.monetizationConfig.segmentation.nonPayerRewardedUnlockDay, 2);
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.shop_coins.dailyCap, 3);
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.garage_coin_boost.unlockMode, 'ad_grinder_only');
+
+    const cfgWithMon = await fetch(`${baseUrl}/api/fgtm/config`).then((r) => r.json());
+    assert.equal(cfgWithMon.monetizationConfig.segmentation.payerSuppressInterstitials, true);
+
+    const unauthMon = await fetch(`${baseUrl}/api/fgtm/admin/monetization-config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ segmentation: { nonPayerRewardedUnlockDay: 3 } }),
+    });
+    assert.equal(unauthMon.status, 401);
+
+    const saveMon = await fetch(`${baseUrl}/api/fgtm/admin/monetization-config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': 'test-secret-admin-key' },
+      body: JSON.stringify({
+        segmentation: { nonPayerRewardedUnlockDay: 99, adEngagedRewardedThreshold: 0 },
+        interstitial: { minRaceNumber: 3, cooldownSec: 120 },
+        rewardedPlacements: { shop_coins: { enabled: true, unlockMode: 'always', rewardAmount: 300, dailyCap: 4, adGrinderDailyCap: 10, cooldownSec: 0 } },
+        payerOffers: { customBannerEn: 'Apex Deal', triggers: { on_podium: 'invalid_sku' } },
+      }),
+    });
+    assert.equal(saveMon.status, 200);
+    const saveMonJson = await saveMon.json();
+    assert.equal(saveMonJson.monetizationConfig.segmentation.nonPayerRewardedUnlockDay, 14);
+    assert.equal(saveMonJson.monetizationConfig.segmentation.adEngagedRewardedThreshold, 1);
+    assert.equal(saveMonJson.monetizationConfig.rewardedPlacements.shop_coins.rewardAmount, 300);
+    assert.equal(saveMonJson.monetizationConfig.payerOffers.customBannerEn, 'VIP PADDOCK OFFER');
+    assert.equal(saveMonJson.monetizationConfig.payerOffers.triggers.on_podium, 'starter_pack');
+
+    const getAfter = await fetch(`${baseUrl}/api/fgtm/monetization-config`).then((r) => r.json());
+    assert.equal(getAfter.monetizationConfig.rewardedPlacements.shop_coins.adGrinderDailyCap, 10);
+
+    const resetMon = await fetch(`${baseUrl}/api/fgtm/admin/monetization-config/reset`, {
+      method: 'POST',
+      headers: { 'x-admin-key': 'test-secret-admin-key' },
+    }).then((r) => r.json());
+    assert.equal(resetMon.ok, true);
+    assert.equal(resetMon.monetizationConfig.segmentation.nonPayerRewardedUnlockDay, 2);
   } finally {
     server.close();
   }

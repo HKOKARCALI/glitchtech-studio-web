@@ -115,6 +115,67 @@
       </div>
 
       <div class="panel" style="grid-column: 1 / -1;">
+        <h2><span>💰 Dynamic Monetization &amp; Player Segmentation</span><span id="monSrc" class="src-tag src-seed">DEFAULT</span></h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:14px;">
+          <div class="card-item" style="margin:0;">
+            <div style="font-size:11px;font-weight:900;color:#38bdf8;margin-bottom:8px;">SEGMENTATION RULES</div>
+            <label style="display:block;font-size:11px;color:#cbd5e1;margin-bottom:6px;">Non-Payer Everywhere-RV Unlock Day (0–14)
+              <input id="monUnlockDay" type="number" min="0" max="14" class="key-input" style="width:100%;margin-top:3px;" />
+            </label>
+            <label style="display:block;font-size:11px;color:#cbd5e1;margin-bottom:6px;">Ad-Engaged Early RV Threshold (1–20)
+              <input id="monRvThreshold" type="number" min="1" max="20" class="key-input" style="width:100%;margin-top:3px;" />
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-top:6px;"><input id="monAnyIap" type="checkbox" /> Any IAP = Payer VIP</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-top:4px;"><input id="monSuppressInt" type="checkbox" /> Suppress Interstitials for Payers (0%)</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-top:4px;"><input id="monHideAdPrompts" type="checkbox" /> Hide Extra Ad Prompts for Payers (Offers Only)</label>
+          </div>
+          <div class="card-item" style="margin:0;">
+            <div style="font-size:11px;font-weight:900;color:#f59e0b;margin-bottom:8px;">INTERSTITIAL GUARDRAILS</div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-bottom:6px;"><input id="monIntEnabled" type="checkbox" /> Interstitial Ads Enabled</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <label style="font-size:11px;color:#cbd5e1;">Min Race # <input id="monIntMinRace" type="number" min="1" max="10" class="key-input" style="width:100%;margin-top:2px;" /></label>
+              <label style="font-size:11px;color:#cbd5e1;">Cooldown (s) <input id="monIntCooldown" type="number" min="0" max="600" class="key-input" style="width:100%;margin-top:2px;" /></label>
+              <label style="font-size:11px;color:#cbd5e1;">Max / Session <input id="monIntMaxSess" type="number" min="0" max="20" class="key-input" style="width:100%;margin-top:2px;" /></label>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-top:8px;"><input id="monIntSkipRv" type="checkbox" /> Skip If Rewarded Ad Watched This Race</label>
+          </div>
+          <div class="card-item" style="margin:0;">
+            <div style="font-size:11px;font-weight:900;color:#4ade80;margin-bottom:8px;">VIP PAYER OFFER ENGINE</div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#e2e8f0;margin-bottom:6px;"><input id="monOfferEnabled" type="checkbox" /> Smart Offers Enabled</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+              <label style="font-size:11px;color:#cbd5e1;">Cooldown (h) <input id="monOfferCooldown" type="number" min="0" max="72" class="key-input" style="width:100%;margin-top:2px;" /></label>
+              <label style="font-size:11px;color:#cbd5e1;">Max / Day <input id="monOfferMaxDay" type="number" min="0" max="10" class="key-input" style="width:100%;margin-top:2px;" /></label>
+            </div>
+            <input id="monOfferBannerEn" class="key-input" style="width:100%;margin-bottom:5px;" placeholder="VIP Banner EN" />
+            <input id="monOfferBannerTr" class="key-input" style="width:100%;" placeholder="VIP Banner TR" />
+          </div>
+        </div>
+        <div style="overflow-x:auto;margin-bottom:12px;">
+          <div style="font-size:11px;font-weight:900;color:#fde047;margin-bottom:6px;">REWARDED PLACEMENT MATRIX (LIVE OVERRIDES)</div>
+          <table>
+            <thead>
+              <tr><th>Placement</th><th>On</th><th>Unlock Mode</th><th>Reward</th><th>F2P Cap/d</th><th>Ad-Grinder Cap/d</th><th>Cooldown (s)</th></tr>
+            </thead>
+            <tbody id="monPlacementsBody"></tbody>
+          </table>
+        </div>
+        <div style="margin-bottom:12px;">
+          <div style="font-size:11px;font-weight:900;color:#7dd3fc;margin-bottom:6px;">SMART OFFER TRIGGER → SKU</div>
+          <div id="monTriggersGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;"></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button class="btn-adm btn-gold" onclick="saveMonetizationConfig()">SAVE LIVE MONETIZATION CONFIG</button>
+          <button class="btn-adm btn-slate" onclick="resetMonetizationConfig()">RESET DEFAULTS</button>
+          <span id="monUpdatedAt" style="font-size:11px;color:#94a3b8;"></span>
+        </div>
+      </div>
+
+      <div class="panel" style="grid-column: 1 / -1;">
+        <h2><span>🤖 Player-Bot 7-Day Funnel Report</span><span id="simStatus" class="pill-stat">No upload yet</span></h2>
+        <div id="simReportBox"><small style="color:#94a3b8;">Run <code>npm run test:player-sim</code> in ToonRacing to generate local <code>reports/player-sim-report.md</code>, or POST the JSON summary to <code>/api/fgtm/admin/player-sim-report</code>.</small></div>
+      </div>
+
+      <div class="panel" style="grid-column: 1 / -1;">
         <h2><span>🎫 Player Support Inbox</span><span id="supportCount" class="pill-stat">0 open</span></h2>
         <div id="supportBox"><small style="color:#94a3b8;">Enter FGTM_ADMIN_KEY and click REFRESH to load player support tickets.</small></div>
       </div>
@@ -173,6 +234,8 @@
         srcPill(document.getElementById('weeklySrc'), cfg.source?.weekly);
         srcPill(document.getElementById('dailySrc'), cfg.source?.daily);
         srcPill(document.getElementById('tuningSrc'), cfg.source?.tuning);
+        if (document.getElementById('monSrc')) srcPill(document.getElementById('monSrc'), cfg.source?.monetization || 'default');
+        if (cfg.monetizationConfig) renderMonetizationForm(cfg.monetizationConfig);
 
         const w = cfg.weeklyCrisis;
         document.getElementById('weeklyBox').innerHTML = w ? `
@@ -282,10 +345,142 @@
                 : '<small style="color:#94a3b8;">No support tickets yet.</small>';
             }
           }
+
+          const simRes = await fetch('/api/fgtm/admin/player-sim-report', { headers: { 'x-admin-key': key } });
+          if (simRes.ok) {
+            const simJson = await simRes.json();
+            if (simJson.report && simJson.report.summary) {
+              document.getElementById('simStatus').textContent = new Date(simJson.updatedAtIso || Date.now()).toLocaleString();
+              document.getElementById('simReportBox').innerHTML = `<pre style="font-size:11px;color:#cbd5e1;white-space:pre-wrap;margin:0;background:rgba(2,6,23,0.65);padding:10px;border-radius:8px;">${esc(JSON.stringify(simJson.report.summary, null, 2))}</pre>`;
+            }
+          }
         }
       } catch (e) {
         setToast('Failed to load LiveOps data: ' + e.message, true);
       }
+    }
+
+    const MON_SKUS = ['starter_pack', 'no_ads', 'coins_2500', 'paddock_pass_monthly', 'season_pass'];
+    const MON_PLACEMENTS = [
+      'post_race_2x', 'shop_coins', 'daily_2x', 'streak_restore',
+      'career_bonus', 'garage_coin_boost', 'wind_tunnel_boost', 'hq_career_boost', 'cosmetic_trial'
+    ];
+    const MON_TRIGGERS = ['on_podium', 'on_low_coins', 'on_pass_milestone', 'on_garage_browse', 'on_vip_upgrade'];
+
+    function renderMonetizationForm(mc) {
+      const seg = mc.segmentation || {};
+      const inter = mc.interstitial || {};
+      const po = mc.payerOffers || {};
+      document.getElementById('monUnlockDay').value = seg.nonPayerRewardedUnlockDay ?? 2;
+      document.getElementById('monRvThreshold').value = seg.adEngagedRewardedThreshold ?? 3;
+      document.getElementById('monAnyIap').checked = seg.payerAnyPurchaseCounts !== false;
+      document.getElementById('monSuppressInt').checked = seg.payerSuppressInterstitials !== false;
+      document.getElementById('monHideAdPrompts').checked = seg.payerHideAdPrompts !== false;
+      document.getElementById('monIntEnabled').checked = inter.enabled !== false;
+      document.getElementById('monIntMinRace').value = inter.minRaceNumber ?? 2;
+      document.getElementById('monIntCooldown').value = inter.cooldownSec ?? 90;
+      document.getElementById('monIntMaxSess').value = inter.maxPerSession ?? 6;
+      document.getElementById('monIntSkipRv').checked = inter.skipIfRewardedThisRace !== false;
+      document.getElementById('monOfferEnabled').checked = po.enabled !== false;
+      document.getElementById('monOfferCooldown').value = po.cooldownHours ?? 4;
+      document.getElementById('monOfferMaxDay').value = po.maxPerDay ?? 3;
+      document.getElementById('monOfferBannerEn').value = po.customBannerEn || 'VIP PADDOCK OFFER';
+      document.getElementById('monOfferBannerTr').value = po.customBannerTr || 'VIP PADOK TEKLİFİ';
+      document.getElementById('monUpdatedAt').textContent = mc.updatedAtIso ? ('Last saved: ' + new Date(mc.updatedAtIso).toLocaleString()) : 'Using built-in defaults';
+
+      const rps = mc.rewardedPlacements || {};
+      document.getElementById('monPlacementsBody').innerHTML = MON_PLACEMENTS.map((id) => {
+        const r = rps[id] || {};
+        return `<tr>
+          <td><strong>${esc(id)}</strong></td>
+          <td><input type="checkbox" id="rp_en_${id}" ${r.enabled !== false ? 'checked' : ''} /></td>
+          <td><select id="rp_mode_${id}" class="key-input" style="width:140px;padding:4px 6px;">
+            <option value="always" ${r.unlockMode === 'always' ? 'selected' : ''}>always</option>
+            <option value="ad_grinder_only" ${r.unlockMode === 'ad_grinder_only' ? 'selected' : ''}>ad_grinder_only</option>
+          </select></td>
+          <td><input type="number" id="rp_amt_${id}" value="${esc(r.rewardAmount ?? 0)}" class="key-input" style="width:92px;padding:4px 6px;" /></td>
+          <td><input type="number" id="rp_cap_${id}" value="${esc(r.dailyCap ?? 0)}" min="0" max="20" class="key-input" style="width:66px;padding:4px 6px;" /></td>
+          <td><input type="number" id="rp_gcap_${id}" value="${esc(r.adGrinderDailyCap ?? 0)}" min="0" max="20" class="key-input" style="width:66px;padding:4px 6px;" /></td>
+          <td><input type="number" id="rp_cd_${id}" value="${esc(r.cooldownSec ?? 0)}" min="0" max="600" class="key-input" style="width:72px;padding:4px 6px;" /></td>
+        </tr>`;
+      }).join('');
+
+      const trigs = po.triggers || {};
+      document.getElementById('monTriggersGrid').innerHTML = MON_TRIGGERS.map((tid) => `
+        <label style="font-size:11px;color:#cbd5e1;display:block;background:rgba(2,6,23,0.6);padding:7px;border-radius:8px;border:1px solid rgba(148,163,184,0.16);">
+          <strong style="color:#7dd3fc;">${esc(tid)}</strong>
+          <select id="tr_${tid}" class="key-input" style="width:100%;margin-top:4px;padding:5px 6px;">
+            ${MON_SKUS.map((sku) => `<option value="${sku}" ${trigs[tid] === sku ? 'selected' : ''}>${sku}</option>`).join('')}
+          </select>
+        </label>
+      `).join('');
+    }
+
+    async function saveMonetizationConfig() {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const rewardedPlacements = {};
+      for (const id of MON_PLACEMENTS) {
+        rewardedPlacements[id] = {
+          enabled: document.getElementById('rp_en_' + id).checked,
+          unlockMode: document.getElementById('rp_mode_' + id).value,
+          rewardAmount: Number(document.getElementById('rp_amt_' + id).value),
+          dailyCap: Number(document.getElementById('rp_cap_' + id).value),
+          adGrinderDailyCap: Number(document.getElementById('rp_gcap_' + id).value),
+          cooldownSec: Number(document.getElementById('rp_cd_' + id).value),
+        };
+      }
+      const triggers = {};
+      for (const tid of MON_TRIGGERS) {
+        triggers[tid] = document.getElementById('tr_' + tid).value;
+      }
+      const payload = {
+        segmentation: {
+          nonPayerRewardedUnlockDay: Number(document.getElementById('monUnlockDay').value),
+          adEngagedRewardedThreshold: Number(document.getElementById('monRvThreshold').value),
+          payerAnyPurchaseCounts: document.getElementById('monAnyIap').checked,
+          payerSuppressInterstitials: document.getElementById('monSuppressInt').checked,
+          payerHideAdPrompts: document.getElementById('monHideAdPrompts').checked,
+        },
+        interstitial: {
+          enabled: document.getElementById('monIntEnabled').checked,
+          minRaceNumber: Number(document.getElementById('monIntMinRace').value),
+          cooldownSec: Number(document.getElementById('monIntCooldown').value),
+          maxPerSession: Number(document.getElementById('monIntMaxSess').value),
+          skipIfRewardedThisRace: document.getElementById('monIntSkipRv').checked,
+        },
+        rewardedPlacements,
+        payerOffers: {
+          enabled: document.getElementById('monOfferEnabled').checked,
+          cooldownHours: Number(document.getElementById('monOfferCooldown').value),
+          maxPerDay: Number(document.getElementById('monOfferMaxDay').value),
+          customBannerEn: document.getElementById('monOfferBannerEn').value.trim(),
+          customBannerTr: document.getElementById('monOfferBannerTr').value.trim(),
+          triggers,
+        },
+      };
+      const res = await fetch('/api/fgtm/admin/monetization-config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Save failed', true); return; }
+      setToast('Live monetization config saved & active!');
+      await refreshAll();
+    }
+
+    async function resetMonetizationConfig() {
+      const key = keyInput.value.trim();
+      if (!key) { setToast('Enter FGTM_ADMIN_KEY first!', true); return; }
+      const res = await fetch('/api/fgtm/admin/monetization-config/reset', {
+        method: 'POST',
+        headers: { 'x-admin-key': key },
+      });
+      const json = await res.json();
+      if (!res.ok) { setToast(json.error || 'Reset failed', true); return; }
+      setToast('Monetization config reset to defaults.');
+      await refreshAll();
     }
 
     async function runLiveOps() {

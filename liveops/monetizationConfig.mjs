@@ -33,7 +33,7 @@ export const DEFAULT_MONETIZATION_CONFIG = {
   updatedAtIso: null,
   segmentation: {
     nonPayerRewardedUnlockDay: 2,
-    adEngagedRewardedThreshold: 3,
+    adEngagedRewardedThreshold: 4,
     payerAnyPurchaseCounts: true,
     payerSuppressInterstitials: true,
     payerHideAdPrompts: true,

@@ -611,7 +611,30 @@ test('router serves config, leaderboard, cloud save transfer, telemetry, and adm
     assert.equal(pubMon.ok, true);
     assert.equal(pubMon.monetizationConfig.segmentation.nonPayerRewardedUnlockDay, 2);
     assert.equal(pubMon.monetizationConfig.rewardedPlacements.shop_coins.dailyCap, 3);
-    assert.equal(pubMon.monetizationConfig.rewardedPlacements.garage_coin_boost.unlockMode, 'ad_grinder_only');
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.garage_coin_boost.unlockMode, 'always');
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.garage_coin_boost.dailyCap, 2);
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.hq_career_boost.unlockMode, 'always');
+    assert.equal(pubMon.monetizationConfig.rewardedPlacements.hq_career_boost.dailyCap, 2);
+
+    // UTF-8 Turkish quality guardrails
+    const { isLikelyBrokenTurkish } = await import('./guardrails.mjs');
+    assert.equal(isLikelyBrokenTurkish('Dag Solanakistani'), true);
+    assert.equal(isLikelyBrokenTurkish('Ani dag saganakindan sag cikin.'), true);
+    assert.equal(isLikelyBrokenTurkish('Yuksek yagmur ihtimali ve kaygan zemin.'), true);
+    assert.equal(isLikelyBrokenTurkish('Dağ Sağanağı'), false);
+    assert.equal(isLikelyBrokenTurkish('Ani dağ sağanağından sağ çıkın.'), false);
+    assert.equal(isLikelyBrokenTurkish('Yüksek yağmur ihtimali ve kaygan zemin.'), false);
+    assert.equal(isLikelyBrokenTurkish('İstanbul Islak Geçiş'), false);
+    assert.equal(validateWeeklyCrisis({
+      id: 'bad_tr_crisis',
+      trackId: 'f1_spa',
+      titleEn: 'Mountain Storm',
+      titleTr: 'Dag Solanakistani',
+      taglineEn: 'Survive sudden rain.',
+      taglineTr: 'Ani dag saganakindan sag cikin.',
+      modifierEn: 'High rain chance',
+      modifierTr: 'Yuksek yagmur ihtimali ve kaygan zemin.',
+    }), null);
 
     const cfgWithMon = await fetch(`${baseUrl}/api/fgtm/config`).then((r) => r.json());
     assert.equal(cfgWithMon.monetizationConfig.segmentation.payerSuppressInterstitials, true);

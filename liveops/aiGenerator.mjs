@@ -2,6 +2,7 @@ import {
   DEFAULT_BALANCE_TUNING,
   clampBalanceTuning,
   hasForbiddenTerm,
+  isLikelyBrokenTurkish,
   validateDailyDilemmas,
   validateDailyNews,
   validateDailyShopShowcase,
@@ -621,6 +622,7 @@ export async function generateWeeklyCrisis(weekKey) {
     `Generate ONE fictional mobile open-wheel motorsport strategy weekly scenario JSON for week ${weekKey}. ` +
       `Forbidden words (in ALL fields including titles, taglines, modifiers): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
       `Keep modifierEn and modifierTr short and punchy (<= 60 chars, complete phrase, never cut mid-word or trailing verb stem). ` +
+      `All Turkish fields (titleTr, taglineTr, modifierTr) MUST be natural, fluent UTF-8 Turkish with proper Turkish diacritics (ç, ğ, ı, İ, ö, ş, ü). NEVER transliterate Turkish to ASCII (write "Dağ", "Sağanak", "Yağmur", "Yüksek", "Çıkın", NEVER "Dag", "Saganak", "Yagmur", "Yuksek", "Cikin") and NEVER invent fake words. ` +
       `trackId must be one of: f1_monza, f1_monaco, f1_spa, f1_silverstone, f1_istanbul, f1_interlagos, f1_yas_marina. ` +
       `Schema: {"trackId":"...","titleEn":"...","titleTr":"...","taglineEn":"...","taglineTr":"...","modifierEn":"...","modifierTr":"...","laps":8,"p1Grid":5,"p2Grid":9,"rainProbability":0.7,"weatherScript":{"warningAtProgress":0.2,"rainStartProgress":0.35,"rainEndProgress":0.9},"rewards":{"goldCoins":650,"silverCoins":380,"bronzeCoins":220}}.`
   );
@@ -638,12 +640,12 @@ export async function generateDailyBundle(dayKey) {
     callOptionalLlmJson(
       `Generate 3 daily fictional motorsport manager news items for ${dayKey} (EN and TR). ` +
         `Forbidden words (including sender, subjects, and bodies): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
-        `Keep each body concise (under 140 chars). Return {"dailyNews":[3 items with sender,subjectEn,subjectTr,bodyEn,bodyTr]}.`
+        `Keep each body concise (under 140 chars). All *Tr fields MUST be natural UTF-8 Turkish with proper diacritics (ç, ğ, ı, İ, ö, ş, ü); never transliterate to ASCII or invent words. Return {"dailyNews":[3 items with sender,subjectEn,subjectTr,bodyEn,bodyTr]}.`
     ),
     callOptionalLlmJson(
       `Generate 2 daily fictional motorsport manager press dilemma cards for ${dayKey} (EN and TR). ` +
         `Forbidden words (including outlet, handle, prompts, choices): F1, Formula 1, Ferrari, Mercedes, Red Bull, McLaren, Aston Martin, FIA, Verstappen, Hamilton, Apex. ` +
-        `Keep text concise. Return {"dailyDilemmas":[2 items with outlet,handle,promptEn,promptTr,choices:[3 items with id,labelEn,labelTr,resultEn,resultTr,effect:{fundsDeltaUsd,rpDelta,moraleDeltaPct,coinsDelta}]]}.`
+        `Keep text concise. All *Tr fields MUST be natural UTF-8 Turkish with proper diacritics (ç, ğ, ı, İ, ö, ş, ü); never transliterate to ASCII or invent words. Return {"dailyDilemmas":[2 items with outlet,handle,promptEn,promptTr,choices:[3 items with id,labelEn,labelTr,resultEn,resultTr,effect:{fundsDeltaUsd,rpDelta,moraleDeltaPct,coinsDelta}]]}.`
     ),
   ]);
 
@@ -667,6 +669,9 @@ function isStaleOrInvalidWeekly(payload) {
   if (typeof payload.modifierTr !== 'string') return true;
   const modTr = payload.modifierTr.trim();
   if (modTr.length < 4 || /değişti$/i.test(modTr)) return true;
+  if (isLikelyBrokenTurkish(payload.titleTr) || isLikelyBrokenTurkish(payload.taglineTr) || isLikelyBrokenTurkish(payload.modifierTr)) {
+    return true;
+  }
   return false;
 }
 

@@ -77,6 +77,21 @@ export function clampBalanceTuning(input = {}) {
   };
 }
 
+export const BROKEN_TURKISH_REGEX =
+  /\b(yagmur\w*|saganak\w*|yuksek|dusuk|cikin|hizli|yaris\w*|surus\w*|degis\w*|sicak\w*|soguk|basla\w*|gecis\w*|kacis\w*|tuken\w*|asiri|asinma\w*|dag|cogu|butun|buyuk|kucuk|icin|solanak\w*|pistte\s+yagmur|sag\s+cikin|guc\s+kaybi|yagis\w*)\b/i;
+
+export function isLikelyBrokenTurkish(value) {
+  if (typeof value !== 'string') return true;
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return true;
+  if (trimmed.includes('\uFFFD')) return true;
+  if (/değişti$/i.test(trimmed)) return true;
+  if (BROKEN_TURKISH_REGEX.test(trimmed)) return true;
+  const tokens = trimmed.split(/[\s,.;:!?/()"'—–-]+/).filter(Boolean);
+  if (tokens.some((tok) => tok.length > 20 && !tok.includes('http'))) return true;
+  return false;
+}
+
 export function validateWeeklyCrisis(spec) {
   if (!spec || typeof spec !== 'object') return null;
   if (!VALID_TRACK_IDS.has(spec.trackId)) return null;
@@ -89,6 +104,9 @@ export function validateWeeklyCrisis(spec) {
   const modifierEn = sanitizeText(spec.modifierEn, 120);
   const modifierTr = sanitizeText(spec.modifierTr, 120);
   if (!titleEn || !taglineEn) return null;
+  if (titleTr && isLikelyBrokenTurkish(titleTr)) return null;
+  if (taglineTr && isLikelyBrokenTurkish(taglineTr)) return null;
+  if (modifierTr && isLikelyBrokenTurkish(modifierTr)) return null;
 
   const laps = Math.round(clamp(spec.laps, 3, 15, 8));
   const p1Grid = Math.round(clamp(spec.p1Grid, 1, 20, 4));
@@ -145,6 +163,7 @@ export function validateDailyNews(list) {
     const bodyEn = sanitizeText(item.bodyEn, 260);
     const bodyTr = sanitizeText(item.bodyTr, 260);
     if (!sender || !subjectEn || !bodyEn) continue;
+    if ((subjectTr && isLikelyBrokenTurkish(subjectTr)) || (bodyTr && isLikelyBrokenTurkish(bodyTr))) continue;
     out.push({
       id: sanitizeText(item.id || `news_${out.length}`, 50),
       sender,
@@ -167,6 +186,7 @@ export function validateDailyDilemmas(list) {
     const promptEn = sanitizeText(item.promptEn, 240);
     const promptTr = sanitizeText(item.promptTr, 240);
     if (!outlet || !promptEn || !Array.isArray(item.choices) || item.choices.length < 2) continue;
+    if (promptTr && isLikelyBrokenTurkish(promptTr)) continue;
 
     const choices = [];
     for (const c of item.choices.slice(0, 3)) {
@@ -175,6 +195,7 @@ export function validateDailyDilemmas(list) {
       const resultEn = sanitizeText(c.resultEn, 90);
       const resultTr = sanitizeText(c.resultTr, 90);
       if (!labelEn || !resultEn) continue;
+      if ((labelTr && isLikelyBrokenTurkish(labelTr)) || (resultTr && isLikelyBrokenTurkish(resultTr))) continue;
       choices.push({
         id: sanitizeText(c.id || `c_${choices.length}`, 30),
         labelEn,

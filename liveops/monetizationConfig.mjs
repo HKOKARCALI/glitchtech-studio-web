@@ -88,7 +88,7 @@ export const DEFAULT_MONETIZATION_CONFIG = {
     },
     garage_coin_boost: {
       enabled: true,
-      unlockMode: 'ad_grinder_only',
+      unlockMode: 'always',
       rewardAmount: 200,
       dailyCap: 2,
       adGrinderDailyCap: 4,
@@ -104,9 +104,9 @@ export const DEFAULT_MONETIZATION_CONFIG = {
     },
     hq_career_boost: {
       enabled: true,
-      unlockMode: 'ad_grinder_only',
+      unlockMode: 'always',
       rewardAmount: 350000,
-      dailyCap: 1,
+      dailyCap: 2,
       adGrinderDailyCap: 3,
       cooldownSec: 120,
     },

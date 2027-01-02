@@ -1,5 +1,21 @@
 window.GLITCHTECH_GAMES = [
   {
+    id: 'jungle-rescue-blast',
+    name: 'Jungle Rescue Blast: Island Escape',
+    icon: '/assets/icons/jungle-rescue-blast.jpg',
+    cat: 'puzzle',
+    featured: true,
+    badgeEn: 'NEW • 200 3D Levels',
+    badgeTr: 'YENİ • 200 3D Bölüm',
+    genreEn: '3D Marble Blast Puzzle',
+    genreTr: '3D Bilye Patlatma Bulmacası',
+    descEn: 'Blast shimmering gemstone marble chains across 10 vibrant 3D island worlds, unlock 200 handcrafted levels, rescue trapped explorers, and complete your 88-piece island jigsaw album.',
+    descTr: '10 benzersiz 3D ada dünyasında parlayan bilye zincirlerini patlat, 200 el yapımı bölümü geç, adada mahsur kalan kaşifleri kurtar ve 88 parçalık ada yapboz albümünü tamamla.',
+    iosUrl: '',
+    androidUrl: 'https://play.google.com/store/apps/details?id=com.glitchtech.junglerescue',
+    detailsUrl: '/jungle-rescue-blast',
+  },
+  {
     id: 'bloxorz-hd',
     name: 'Bloxorz HD Rolling Block',
     icon: '/assets/icons/bloxorz-hd.jpg',

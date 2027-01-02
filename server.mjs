@@ -66,6 +66,8 @@ const MIME_TYPES = {
 const ROUTE_FILES = {
   '/': 'index.html',
   '/index.html': 'index.html',
+  '/jungle-rescue-blast': 'jungle-rescue-blast.html',
+  '/jungle-rescue-blast.html': 'jungle-rescue-blast.html',
   '/bloxorz-hd': 'bloxorz-hd.html',
   '/bloxorz-hd.html': 'bloxorz-hd.html',
   '/formula-gt-manager': 'formula-gt-manager.html',
